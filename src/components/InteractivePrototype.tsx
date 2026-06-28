@@ -1,0 +1,4238 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { jsPDF } from 'jspdf';
+import { 
+  Tour, Lancha, Guia, Booking, BookingStatus, Client
+} from '../types';
+import { 
+  INITIAL_TOURS, INITIAL_LANCHAS, INITIAL_GUIAS, INITIAL_BOOKINGS, MOCK_CLIENTS, PAYMENT_METHODS
+} from '../data/toursData';
+import { 
+  Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
+  Clock, AlertCircle, Sparkles, User, ShieldAlert,
+  Search, Plus, Upload, Eye, RefreshCw, BarChart3,
+  LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
+  Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban
+} from 'lucide-react';
+
+export default function InteractivePrototype() {
+  // Simulator state: Load from local storage if exists, otherwise use initial mock data
+  const [bookings, setBookings] = useState<Booking[]>(() => {
+    const saved = localStorage.getItem('tbc_bookings');
+    return saved ? JSON.parse(saved) : INITIAL_BOOKINGS;
+  });
+
+  const [clients, setClients] = useState<Client[]>(() => {
+    const saved = localStorage.getItem('tbc_clients');
+    return saved ? JSON.parse(saved) : MOCK_CLIENTS;
+  });
+
+  const [boats, setBoats] = useState<Lancha[]>(() => {
+    const saved = localStorage.getItem('tbc_boats');
+    return saved ? JSON.parse(saved) : INITIAL_LANCHAS;
+  });
+
+  const [guides, setGuides] = useState<Guia[]>(() => {
+    const saved = localStorage.getItem('tbc_guides');
+    return saved ? JSON.parse(saved) : INITIAL_GUIAS;
+  });
+
+  const [tours, setTours] = useState<Tour[]>(() => {
+    const saved = localStorage.getItem('tbc_tours');
+    return saved ? JSON.parse(saved) : INITIAL_TOURS;
+  });
+
+  // Current persona in simulation
+  const [persona, setPersona] = useState<'cliente_invitado' | 'operador' | 'administrador'>('cliente_invitado');
+
+  // Login credentials and portal state
+  const [showLoginPortal, setShowLoginPortal] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  // Sub-tabs for each view
+  const [clientSubTab, setClientSubTab] = useState<'catalog' | 'booking_form' | 'track' | 'success'>('catalog');
+  const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
+  const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'resources' | 'reports'>('dashboard');
+
+  // Report period filtering states
+  const [reportPeriod, setReportPeriod] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
+  const [reportStartDate, setReportStartDate] = useState('');
+  const [reportEndDate, setReportEndDate] = useState('');
+
+  // Custom persistent notifications & dialogs to prevent iframe API blocks
+  const [toast, setToast] = useState<{
+    show: boolean;
+    message: string;
+    type: 'success' | 'error' | 'warning' | 'info';
+  }>({
+    show: false,
+    message: '',
+    type: 'success'
+  });
+
+  const [confirmDialog, setConfirmDialog] = useState<{
+    show: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  }>({
+    show: false,
+    title: '',
+    message: '',
+    onConfirm: () => {}
+  });
+
+  const showToast = (message: string, type: 'success' | 'error' | 'warning' | 'info' = 'success') => {
+    setToast({ show: true, message, type });
+    setTimeout(() => {
+      setToast(prev => ({ ...prev, show: false }));
+    }, 4000);
+  };
+
+  const showConfirm = (title: string, message: string, onConfirm: () => void, onCancel?: () => void) => {
+    setConfirmDialog({
+      show: true,
+      title,
+      message,
+      onConfirm: () => {
+        onConfirm();
+        setConfirmDialog(prev => ({ ...prev, show: false }));
+      },
+      onCancel: () => {
+        if (onCancel) onCancel();
+        setConfirmDialog(prev => ({ ...prev, show: false }));
+      }
+    });
+  };
+
+  // Sync to local storage
+  useEffect(() => {
+    localStorage.setItem('tbc_bookings', JSON.stringify(bookings));
+  }, [bookings]);
+
+  useEffect(() => {
+    localStorage.setItem('tbc_clients', JSON.stringify(clients));
+  }, [clients]);
+
+  useEffect(() => {
+    localStorage.setItem('tbc_boats', JSON.stringify(boats));
+  }, [boats]);
+
+  useEffect(() => {
+    localStorage.setItem('tbc_guides', JSON.stringify(guides));
+  }, [guides]);
+
+  useEffect(() => {
+    localStorage.setItem('tbc_tours', JSON.stringify(tours));
+  }, [tours]);
+
+  // Restores simulation to default seed data
+  const handleResetSimulation = () => {
+    showConfirm(
+      'Restablecer Datos',
+      '¿Desea restablecer todos los datos del sistema a los valores iniciales por defecto? Se perderán los cambios locales.',
+      () => {
+        setBookings(INITIAL_BOOKINGS);
+        setClients(MOCK_CLIENTS);
+        setBoats(INITIAL_LANCHAS);
+        setGuides(INITIAL_GUIAS);
+        setTours(INITIAL_TOURS);
+        setClientSubTab('catalog');
+        setOperatorSubTab('dashboard');
+        setAdminSubTab('dashboard');
+        setPersona('cliente_invitado');
+        setShowLoginPortal(false);
+        showToast('Sistema restablecido con éxito.', 'success');
+      }
+    );
+  };
+
+  // --- CLIENT PERSONA STATE & LOGIC ---
+  const [selectedTourId, setSelectedTourId] = useState(() => tours[0]?.id || 'tour-1');
+  const [selectedDate, setSelectedDate] = useState('2026-07-02');
+  const [selectedTime, setSelectedTime] = useState('08:30');
+  const [numAdults, setNumAdults] = useState(2);
+  const [numKids, setNumKids] = useState(0);
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
+  const [clientNotes, setClientNotes] = useState('');
+  const [clientPaymentMethod, setClientPaymentMethod] = useState<'ACH' | 'Yappy' | 'Efectivo'>('Yappy');
+  const [justCreatedBooking, setJustCreatedBooking] = useState<Booking | null>(null);
+
+  // Search Reservation
+  const [searchCode, setSearchCode] = useState('');
+  const [searchPhone, setSearchPhone] = useState('');
+  const [trackedBooking, setTrackedBooking] = useState<Booking | null>(null);
+  const [trackError, setTrackError] = useState('');
+
+  // Selected tour details for form
+  const selectedTour = useMemo(() => {
+    return tours.find(t => t.id === selectedTourId) || tours[0] || INITIAL_TOURS[0];
+  }, [selectedTourId, tours]);
+
+  // Cost calculations
+  const costCalculations = useMemo(() => {
+    const costAdults = numAdults * selectedTour.precioAdulto;
+    const costKids = numKids * selectedTour.precioNino;
+    const total = costAdults + costKids;
+    const abonoMinimo = total * 0.50;
+    return { costAdults, costKids, total, abonoMinimo };
+  }, [numAdults, numKids, selectedTour]);
+
+  // Handle Client Booking creation
+  const handleClientBookingSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clientName.trim() || !clientPhone.trim()) {
+      showToast('Nombre y Teléfono son campos requeridos.', 'error');
+      return;
+    }
+
+    // Check availability limit
+    const existingDatePax = bookings
+      .filter(b => b.tourId === selectedTourId && b.fechaTour === selectedDate && b.estado !== 'cancelada')
+      .reduce((sum, curr) => sum + curr.cantidadAdultos + curr.cantidadNinos, 0);
+
+    const requestedPax = numAdults + numKids;
+    if (existingDatePax + requestedPax > selectedTour.capacidadMax) {
+      showToast(`No hay suficientes cupos para esta fecha. Cupos disponibles: ${selectedTour.capacidadMax - existingDatePax}. Por favor seleccione otra fecha o reduzca la cantidad de pasajeros.`, 'error');
+      return;
+    }
+
+    const uniqueId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
+    const newBooking: Booking = {
+      id: uniqueId,
+      nombreCliente: clientName,
+      telefonoCliente: clientPhone,
+      emailCliente: clientEmail || undefined,
+      tourId: selectedTourId,
+      fechaTour: selectedDate,
+      horaSalida: selectedTime,
+      cantidadAdultos: numAdults,
+      cantidadNinos: numKids,
+      costoTotal: costCalculations.total,
+      abono: 0,
+      saldoPendiente: costCalculations.total,
+      estado: 'pendiente_pago',
+      metodoPago: clientPaymentMethod,
+      notasEspeciales: clientNotes || undefined,
+      fechaCreacion: new Date().toISOString(),
+      historialCambios: [
+        { fecha: new Date().toISOString(), usuario: 'Cliente Invitado (Web)', accion: 'Reserva creada en línea. Estado: Pendiente de Pago.' }
+      ]
+    };
+
+    // Add to simulation database
+    setBookings(prev => [newBooking, ...prev]);
+
+    // Also register client in the list if not exists
+    const clientExists = clients.some(c => c.telefono.replace(/\s+/g, '') === clientPhone.replace(/\s+/g, ''));
+    if (!clientExists) {
+      const newClient: Client = {
+        id: 'cli-' + Math.floor(100 + Math.random() * 900),
+        nombre: clientName,
+        telefono: clientPhone,
+        email: clientEmail || undefined,
+        fechaRegistro: new Date().toISOString().split('T')[0],
+        registradoPor: 'invitado',
+        notas: clientNotes || undefined
+      };
+      setClients(prev => [...prev, newClient]);
+    }
+
+    setJustCreatedBooking(newBooking);
+    setClientSubTab('success');
+
+    // Reset form fields
+    setClientName('');
+    setClientPhone('');
+    setClientEmail('');
+    setClientNotes('');
+  };
+
+  // Mock Receipt Upload
+  const [mockFileName, setMockFileName] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(false);
+  const [customFileUrl, setCustomFileUrl] = useState('');
+  const [customFileType, setCustomFileType] = useState('');
+
+  const handleUploadReceipt = (bookingId: string, customUrl?: string, customName?: string, customType?: string) => {
+    const fileNameToUse = customName || mockFileName || 'comprobante_yappy.png';
+    const urlToUse = customUrl || 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80';
+    const typeToUse = customType || (fileNameToUse.endsWith('.pdf') ? 'application/pdf' : 'image/png');
+
+    setUploadProgress(true);
+    setTimeout(() => {
+      setUploadProgress(false);
+      setBookings(prev => {
+        const updated = prev.map(b => {
+          if (b.id === bookingId) {
+            const timestamp = new Date().toISOString();
+            return {
+              ...b,
+              estado: 'pendiente_validacion' as const,
+              comprobanteUrl: urlToUse,
+              comprobanteName: fileNameToUse,
+              comprobanteType: typeToUse,
+              mensajeRechazo: undefined,
+              historialCambios: [
+                ...(b.historialCambios || []),
+                { fecha: timestamp, usuario: 'Cliente Invitado', accion: `Comprobante de pago cargado (${fileNameToUse}). Estado cambiado a Pendiente de Validación.` }
+              ]
+            };
+          }
+          return b;
+        });
+
+        // Update tracking if in track tab
+        const found = updated.find(b => b.id === bookingId);
+        if (found) {
+          setTrackedBooking(found);
+        }
+        return updated;
+      });
+
+        setMockFileName('');
+        setCustomFileUrl('');
+        setCustomFileType('');
+        showToast('¡Comprobante de pago cargado con éxito! Su reserva ha sido enviada para la validación del administrador.', 'success');
+      }, 1200);
+  };
+
+  const handleSearchBooking = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTrackError('');
+    setTrackedBooking(null);
+
+    const found = bookings.find(
+      b => b.id.toLowerCase() === searchCode.trim().toLowerCase() && 
+      b.telefonoCliente.replace(/[^\d]/g, '').includes(searchPhone.replace(/[^\d]/g, ''))
+    );
+
+    if (found) {
+      setTrackedBooking(found);
+    } else {
+      setTrackError('No se encontró ninguna reserva que coincida con ese código y teléfono. Por favor revise los datos.');
+    }
+  };
+
+  const handleDeleteBooking = (bookingId: string) => {
+    showConfirm(
+      'Confirmar Eliminación',
+      `¿Está seguro de que desea eliminar permanentemente la reserva ${bookingId}? Esta acción no se puede deshacer.`,
+      () => {
+        setBookings(prev => prev.filter(b => b.id !== bookingId));
+        showToast(`La reserva ${bookingId} ha sido eliminada con éxito.`, 'success');
+        if (trackedBooking?.id === bookingId) {
+          setTrackedBooking(null);
+        }
+      }
+    );
+  };
+
+  const handleCancelBooking = (bookingId: string) => {
+    showConfirm(
+      'Confirmar Cancelación',
+      `¿Está seguro de que desea cancelar la reserva ${bookingId}? El estado cambiará a "Cancelada".`,
+      () => {
+        setBookings(prev => prev.map(b => {
+          if (b.id === bookingId) {
+            const history = b.historialCambios || [];
+            return {
+              ...b,
+              estado: 'cancelada' as const,
+              historialCambios: [
+                ...history,
+                { fecha: new Date().toISOString(), usuario: 'Personal de Operaciones', action: 'Reserva cancelada manualmente.' } as any
+              ]
+            };
+          }
+          return b;
+        }));
+        showToast(`La reserva ${bookingId} ha sido marcada como Cancelada.`, 'success');
+        if (trackedBooking?.id === bookingId) {
+          setTrackedBooking(prev => prev ? { ...prev, estado: 'cancelada' } : null);
+        }
+      }
+    );
+  };
+
+
+  // --- OPERATOR PERSONA STATE & LOGIC ---
+  const [opSearchTerm, setOpSearchTerm] = useState('');
+  const [opStatusFilter, setOpStatusFilter] = useState<'todas' | 'confirmadas' | 'rechazadas' | 'pendientes_validacion' | 'pendientes_pago' | 'canceladas'>('todas');
+  const [manualClientSearch, setManualClientSearch] = useState('');
+  const [selectedExistingClient, setSelectedExistingClient] = useState<Client | null>(null);
+  
+  // Manual booking fields
+  const [manualTourId, setManualTourId] = useState(() => tours[0]?.id || 'tour-1');
+  const [manualDate, setManualDate] = useState('2026-07-02');
+  const [manualTime, setManualTime] = useState('08:30');
+  const [manualAdults, setManualAdults] = useState(2);
+  const [manualKids, setManualKids] = useState(0);
+  const [manualNotes, setManualNotes] = useState('');
+  const [manualPaymentMethod, setManualPaymentMethod] = useState<'ACH' | 'Yappy' | 'Efectivo'>('Efectivo');
+
+  // Manual client registration fields
+  const [newCliName, setNewCliName] = useState('');
+  const [newCliPhone, setNewCliPhone] = useState('');
+  const [newCliEmail, setNewCliEmail] = useState('');
+  const [newCliNotes, setNewCliNotes] = useState('');
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
+
+  // --- ADMIN ADD NEW RESOURCES STATE ---
+  const [newBoatName, setNewBoatName] = useState('');
+  const [newBoatCapacity, setNewBoatCapacity] = useState(12);
+
+  const [newGuideName, setNewGuideName] = useState('');
+
+  const [newTourName, setNewTourName] = useState('');
+  const [newTourAdultPrice, setNewTourAdultPrice] = useState(35);
+  const [newTourKidPrice, setNewTourKidPrice] = useState(15);
+  const [newTourDesc, setNewTourDesc] = useState('');
+  const [newTourImg, setNewTourImg] = useState('');
+  const [newTourDuration, setNewTourDuration] = useState('Todo el día');
+
+  const opFilteredBookings = useMemo(() => {
+    let list = bookings;
+
+    if (opStatusFilter === 'confirmadas') {
+      list = list.filter(b => b.estado === 'confirmada');
+    } else if (opStatusFilter === 'rechazadas') {
+      list = list.filter(b => !!b.mensajeRechazo);
+    } else if (opStatusFilter === 'pendientes_validacion') {
+      list = list.filter(b => b.estado === 'pendiente_validacion');
+    } else if (opStatusFilter === 'pendientes_pago') {
+      list = list.filter(b => b.estado === 'pendiente_pago' && !b.mensajeRechazo);
+    } else if (opStatusFilter === 'canceladas') {
+      list = list.filter(b => b.estado === 'cancelada');
+    }
+
+    if (opSearchTerm.trim()) {
+      const term = opSearchTerm.toLowerCase();
+      list = list.filter(b => 
+        b.id.toLowerCase().includes(term) ||
+        b.nombreCliente.toLowerCase().includes(term) ||
+        b.telefonoCliente.includes(term)
+      );
+    }
+    return list;
+  }, [bookings, opSearchTerm, opStatusFilter]);
+
+  // Handle manual client creation or update
+  const handleCreateClientManual = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCliName.trim() || !newCliPhone.trim()) {
+      showToast('Nombre completo y Teléfono son requeridos.', 'error');
+      return;
+    }
+
+    if (editingClientId) {
+      // Update existing client
+      const exists = clients.some(c => c.id !== editingClientId && c.telefono.replace(/\s+/g, '') === newCliPhone.replace(/\s+/g, ''));
+      if (exists) {
+        showToast('Otro cliente ya tiene este número telefónico registrado.', 'warning');
+        return;
+      }
+
+      setClients(prev => prev.map(c => {
+        if (c.id === editingClientId) {
+          return {
+            ...c,
+            nombre: newCliName,
+            telefono: newCliPhone,
+            email: newCliEmail || undefined,
+            notas: newCliNotes || undefined
+          };
+        }
+        return c;
+      }));
+      showToast('Ficha de cliente actualizada con éxito.', 'success');
+      setEditingClientId(null);
+    } else {
+      // Create new client
+      const exists = clients.some(c => c.telefono.replace(/\s+/g, '') === newCliPhone.replace(/\s+/g, ''));
+      if (exists) {
+        showToast('Este número telefónico ya pertenece a un cliente registrado.', 'warning');
+        return;
+      }
+
+      const newClient: Client = {
+        id: 'cli-' + Math.floor(100 + Math.random() * 900),
+        nombre: newCliName,
+        telefono: newCliPhone,
+        email: newCliEmail || undefined,
+        fechaRegistro: new Date().toISOString().split('T')[0],
+        registradoPor: 'operador',
+        notas: newCliNotes || undefined
+      };
+
+      setClients(prev => [...prev, newClient]);
+      showToast('Cliente registrado con éxito en la base de datos central.', 'success');
+    }
+    
+    // Clear form
+    setNewCliName('');
+    setNewCliPhone('');
+    setNewCliEmail('');
+    setNewCliNotes('');
+  };
+
+  // Handle new boat creation
+  const handleCreateBoat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBoatName.trim()) {
+      showToast('El nombre de la lancha es requerido.', 'error');
+      return;
+    }
+    const newB = {
+      id: 'boat-' + Date.now(),
+      nombre: newBoatName,
+      capacidadMax: newBoatCapacity,
+      estado: 'disponible' as const
+    };
+    setBoats(prev => [...prev, newB]);
+    showToast(`Lancha "${newBoatName}" agregada con éxito a la flota.`, 'success');
+    setNewBoatName('');
+    setNewBoatCapacity(12);
+  };
+
+  // Handle new guide/captain creation
+  const handleCreateGuide = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGuideName.trim()) {
+      showToast('El nombre del capitán es requerido.', 'error');
+      return;
+    }
+    const newG = {
+      id: 'guide-' + Date.now(),
+      nombre: newGuideName,
+      estado: 'activo' as const
+    };
+    setGuides(prev => [...prev, newG]);
+    showToast(`Capitán / Guía "${newGuideName}" registrado con éxito.`, 'success');
+    setNewGuideName('');
+  };
+
+  // Handle new tour package creation
+  const handleCreateTour = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTourName.trim()) {
+      showToast('El nombre del paquete es requerido.', 'error');
+      return;
+    }
+    const imgUrl = newTourImg.trim() || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80';
+    const newT = {
+      id: 'tour-' + Date.now(),
+      nombre: newTourName,
+      precioAdulto: newTourAdultPrice,
+      precioNino: newTourKidPrice,
+      descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
+      imagen: imgUrl,
+      duracion: newTourDuration || 'Todo el día'
+    };
+    setTours(prev => [...prev, newT]);
+    showToast(`Nuevo paquete "${newTourName}" creado con éxito.`, 'success');
+    // Clear
+    setNewTourName('');
+    setNewTourAdultPrice(35);
+    setNewTourKidPrice(15);
+    setNewTourDesc('');
+    setNewTourImg('');
+    setNewTourDuration('Todo el día');
+  };
+
+  // Handle manual booking creation by operator
+  const handleManualBookingSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedExistingClient && !clientName.trim() && !clientPhone.trim()) {
+      showToast('Debe asociar un cliente existente o ingresar datos de un nuevo cliente.', 'error');
+      return;
+    }
+
+    const name = selectedExistingClient ? selectedExistingClient.nombre : clientName;
+    const phone = selectedExistingClient ? selectedExistingClient.telefono : clientPhone;
+    const email = selectedExistingClient ? selectedExistingClient.email : clientEmail;
+
+    const tour = tours.find(t => t.id === manualTourId) || tours[0] || INITIAL_TOURS[0];
+    const total = (manualAdults * tour.precioAdulto) + (manualKids * tour.precioNino);
+
+    // Conflict Check
+    const existingDatePax = bookings
+      .filter(b => b.tourId === manualTourId && b.fechaTour === manualDate && b.estado !== 'cancelada')
+      .reduce((sum, curr) => sum + curr.cantidadAdultos + curr.cantidadNinos, 0);
+
+    const requestedPax = manualAdults + manualKids;
+    if (existingDatePax + requestedPax > tour.capacidadMax) {
+      showToast(`ADVERTENCIA DE SOBREVENTA: Solo quedan ${tour.capacidadMax - existingDatePax} cupos para este tour el ${manualDate}. El grupo actual de ${requestedPax} excede este límite.`, 'error');
+      return;
+    }
+
+    const uniqueId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
+    const newBooking: Booking = {
+      id: uniqueId,
+      clienteId: selectedExistingClient?.id,
+      nombreCliente: name,
+      telefonoCliente: phone,
+      emailCliente: email || undefined,
+      tourId: manualTourId,
+      fechaTour: manualDate,
+      horaSalida: manualTime,
+      cantidadAdultos: manualAdults,
+      cantidadNinos: manualKids,
+      costoTotal: total,
+      abono: 0,
+      saldoPendiente: total,
+      estado: manualPaymentMethod === 'Efectivo' ? 'pendiente_pago' : 'pendiente_validacion',
+      metodoPago: manualPaymentMethod,
+      notasEspeciales: manualNotes || undefined,
+      fechaCreacion: new Date().toISOString(),
+      historialCambios: [
+        { fecha: new Date().toISOString(), usuario: 'Carlos Méndez (Operador)', action: 'Reserva manual creada por llamada/WhatsApp.' } as any
+      ]
+    };
+
+    setBookings(prev => [newBooking, ...prev]);
+    showToast(`¡Reserva ${uniqueId} ingresada con éxito en el sistema!`, 'success');
+    
+    // Clear
+    setSelectedExistingClient(null);
+    setClientName('');
+    setClientPhone('');
+    setOperatorSubTab('bookings');
+  };
+
+
+  // --- ADMINISTRADOR PERSONA STATE & LOGIC ---
+  const [selectedValidationBooking, setSelectedValidationBooking] = useState<Booking | null>(null);
+  const [valAbono, setValAbono] = useState<number>(0);
+  const [valBoatId, setValBoatId] = useState<string>('');
+  const [valGuideId, setValGuideId] = useState<string>('');
+  const [valMessage, setValMessage] = useState<string>('');
+
+  // Invoice view state (available globally for any booking)
+  const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+  
+  // Mock communication delivery status
+  const [deliveryStatus, setDeliveryStatus] = useState<{
+    show: boolean;
+    channel: 'WhatsApp' | 'Correo' | null;
+    recipient: string;
+    bookingId: string;
+    loading: boolean;
+  }>({
+    show: false,
+    channel: null,
+    recipient: '',
+    bookingId: '',
+    loading: false
+  });
+
+  // Client-side PDF Invoice Generator using jsPDF
+  const generateInvoicePDF = (booking: Booking, autoDownload = true): jsPDF => {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const tour = tours.find(t => t.id === booking.tourId);
+    const isConfirmed = booking.estado === 'confirmada';
+
+    // Styling helpers
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.setTextColor(15, 23, 42); // slate-900
+    doc.text('TRAVEL BOCA CHICA, S.A.', 14, 20);
+
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139); // slate-500
+    doc.text([
+      'Servicios Turisticos de Alta Calidad',
+      'R.U.C. 155622-4-232145 DV 44',
+      'Boca Chica, Chiriqui, Republica de Panama',
+      'Soporte: +507 6677-8899'
+    ], 14, 25);
+
+    // Invoice Number & Date
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text('FACTURA DIGITAL', 196, 20, { align: 'right' });
+    doc.setFontSize(12);
+    doc.setTextColor(220, 38, 38); // Red
+    doc.text(`FAC-${booking.id}`, 196, 25, { align: 'right' });
+    
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Fecha Emision: ${booking.fechaCreacion.split('T')[0]}`, 196, 30, { align: 'right' });
+
+    // Draw separator line
+    doc.setDrawColor(226, 232, 240); // slate-200
+    doc.setLineWidth(0.5);
+    doc.line(14, 45, 196, 45);
+
+    // Client Info Section
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text('FACTURADO A:', 14, 52);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(booking.nombreCliente, 14, 58);
+
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Telefono: ${booking.telefonoCliente}`, 14, 63);
+    doc.text(`Correo: ${booking.emailCliente || 'No Registrado'}`, 14, 68);
+
+    // Payment Method & Status
+    doc.text(`Metodo de Pago: ${booking.metodoPago}`, 120, 58);
+    doc.setFont('Helvetica', 'bold');
+    doc.text(`Estado: ${booking.estado.toUpperCase()}`, 120, 63);
+    doc.setFont('Helvetica', 'normal');
+
+    // Draw Table header
+    doc.setFillColor(241, 245, 249); // slate-100
+    doc.rect(14, 74, 182, 8, 'F');
+    
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text('CONCEPTO / DETALLE DEL TOUR', 16, 79.5);
+    doc.text('CANTIDAD', 120, 79.5, { align: 'center' });
+    doc.text('PRECIO', 150, 79.5, { align: 'right' });
+    doc.text('TOTAL', 194, 79.5, { align: 'right' });
+
+    // Table rows
+    doc.setFont('Helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    let y = 88;
+
+    // Main tour description
+    doc.setFont('Helvetica', 'bold');
+    doc.text(tour?.nombre || 'Tour en Boca Chica', 16, y);
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Fecha del Tour: ${booking.fechaTour} | Hora de Salida: ${booking.horaSalida}`, 16, y + 4);
+    
+    y += 10;
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+
+    // Adults row
+    if (booking.cantidadAdultos > 0) {
+      doc.text('Pasajeros Adulto', 16, y);
+      doc.text(booking.cantidadAdultos.toString(), 120, y, { align: 'center' });
+      doc.text(`$${(tour?.precioAdulto || 35).toFixed(2)}`, 150, y, { align: 'right' });
+      doc.text(`$${(booking.cantidadAdultos * (tour?.precioAdulto || 35)).toFixed(2)}`, 194, y, { align: 'right' });
+      y += 7;
+    }
+
+    // Kids row
+    if (booking.cantidadNinos > 0) {
+      doc.text('Pasajeros Niño', 16, y);
+      doc.text(booking.cantidadNinos.toString(), 120, y, { align: 'center' });
+      doc.text(`$${(tour?.precioNino || 15).toFixed(2)}`, 150, y, { align: 'right' });
+      doc.text(`$${(booking.cantidadNinos * (tour?.precioNino || 15)).toFixed(2)}`, 194, y, { align: 'right' });
+      y += 7;
+    }
+
+    // Divider line
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, y, 196, y);
+    y += 6;
+
+    // Financial Summary Block
+    doc.setFont('Helvetica', 'normal');
+    doc.text('Subtotal Neto:', 130, y);
+    doc.text(`$${booking.costoTotal.toFixed(2)}`, 194, y, { align: 'right' });
+    y += 5;
+
+    doc.text('Impuesto ITBMS (7% Incl.):', 130, y);
+    doc.text('$0.00', 194, y, { align: 'right' });
+    y += 5;
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('COSTO TOTAL:', 130, y);
+    doc.text(`$${booking.costoTotal.toFixed(2)}`, 194, y, { align: 'right' });
+    y += 5;
+
+    doc.setTextColor(16, 185, 129); // green
+    doc.text('Monto Abonado:', 130, y);
+    doc.text(`$${booking.abono.toFixed(2)}`, 194, y, { align: 'right' });
+    y += 5;
+
+    doc.setTextColor(220, 38, 38); // red
+    doc.text('SALDO PENDIENTE (Muelle):', 130, y);
+    doc.text(`$${booking.saldoPendiente.toFixed(2)}`, 194, y, { align: 'right' });
+    y += 10;
+
+    // Additional message
+    if (booking.mensajeConfirmacion) {
+      doc.setFillColor(240, 253, 244); // light green bg
+      doc.rect(14, y, 182, 14, 'F');
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(22, 101, 52); // dark green
+      doc.text('COMENTARIO DE VALIDACIÓN:', 18, y + 4.5);
+      doc.setFont('Helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.text(`"${booking.mensajeConfirmacion}"`, 18, y + 9.5);
+      y += 18;
+    }
+
+    // Logistics assignments info
+    if (isConfirmed && booking.lanchaId) {
+      const assignedBoat = boats.find(b => b.id === booking.lanchaId);
+      const assignedGuide = guides.find(g => g.id === booking.guiaId);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text('LOGÍSTICA AUTORIZADA:', 14, y);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text(`- Lancha de Transporte: ${assignedBoat?.nombre || 'Bote oficial asignado'}`, 14, y + 4.5);
+      doc.text(`- Capitán / Guía de Ruta: ${assignedGuide?.nombre || 'Capitán oficial asignado'}`, 14, y + 9);
+      y += 16;
+    }
+
+    // Stamp / Verification line
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(16, 185, 129);
+    doc.text(isConfirmed ? 'DOCUMENTO VALIDADO Y CONFIRMADO' : 'PENDIENTE DE VALIDACION DE ABONO', 14, 250);
+    
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text('Este documento sirve como comprobante de pago oficial de reserva en muelle. Travel Boca Chica S.A.', 14, 255);
+
+    if (autoDownload) {
+      doc.save(`Factura_Boca_Chica_FAC-${booking.id}.pdf`);
+    }
+
+    return doc;
+  };
+
+  // Setup validation state when a booking is selected
+  const handleSelectValidation = (booking: Booking) => {
+    setSelectedValidationBooking(booking);
+    setValAbono(booking.costoTotal * 0.50); // Propose 50% abono by default
+    setValBoatId('');
+    setValGuideId('');
+    setValMessage('');
+  };
+
+  // Check if a boat or guide is already booked for that date
+  const resourceConflicts = useMemo(() => {
+    if (!selectedValidationBooking) return { boatConflict: false, guideConflict: false, conflictingBookingId: '' };
+    
+    const conflictingBooking = bookings.find(b => 
+      b.id !== selectedValidationBooking.id && 
+      b.fechaTour === selectedValidationBooking.fechaTour && 
+      b.estado === 'confirmada' &&
+      ((valBoatId && b.lanchaId === valBoatId) || (valGuideId && b.guiaId === valGuideId))
+    );
+
+    return {
+      boatConflict: conflictingBooking ? conflictingBooking.lanchaId === valBoatId : false,
+      guideConflict: conflictingBooking ? conflictingBooking.guiaId === valGuideId : false,
+      conflictingBookingId: conflictingBooking ? conflictingBooking.id : ''
+    };
+  }, [selectedValidationBooking, valBoatId, valGuideId, bookings]);
+
+  // Handle validating and confirming booking
+  const handleConfirmValidation = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedValidationBooking) return;
+    if (!valBoatId || !valGuideId) {
+      showToast('Debe asignar una lancha y un guía autorizados para poder confirmar formalmente la reserva.', 'warning');
+      return;
+    }
+
+    if (resourceConflicts.boatConflict || resourceConflicts.guideConflict) {
+      const force = window.confirm('ADVERTENCIA CRÍTICA DE DUPLICIDAD LOGÍSTICA:\nEl recurso seleccionado (Lancha o Guía) ya está asignado a otra reserva CONFIRMADA en la misma fecha.\n\n¿Desea forzar la reserva asumiendo el riesgo de overbooking?');
+      if (!force) return;
+    }
+
+    const timestamp = new Date().toISOString();
+    const isTotalPaid = valAbono >= selectedValidationBooking.costoTotal;
+
+    setBookings(prev => prev.map(b => {
+      if (b.id === selectedValidationBooking.id) {
+        return {
+          ...b,
+          estado: 'confirmada',
+          abono: valAbono,
+          saldoPendiente: Math.max(0, b.costoTotal - valAbono),
+          lanchaId: valBoatId,
+          guiaId: valGuideId,
+          mensajeConfirmacion: valMessage || undefined,
+          historialCambios: [
+            ...(b.historialCambios || []),
+            { 
+              fecha: timestamp, 
+              usuario: 'Administrador (Gerente)', 
+              accion: `Reserva VALIDADA y CONFIRMADA. Se registró abono de $${valAbono.toFixed(2)} (Saldo pendiente: $${Math.max(0, b.costoTotal - valAbono).toFixed(2)}). Asignada lancha "${boats.find(bt => bt.id === valBoatId)?.nombre}" y guía "${guides.find(g => g.id === valGuideId)?.nombre}".${valMessage ? ` Mensaje de validación: "${valMessage}"` : ''}` 
+            }
+          ]
+        };
+      }
+      return b;
+    }));
+
+    showToast('¡Reserva validada y confirmada con éxito! Se han asignado los recursos logísticos y se ha guardado el mensaje de validación.', 'success');
+    setSelectedValidationBooking(null);
+    setValMessage('');
+  };
+
+  const handleRejectValidation = () => {
+    if (!selectedValidationBooking) return;
+    showConfirm(
+      'Rechazar Comprobante de Pago',
+      '¿Está seguro de que desea rechazar este comprobante? La reserva volverá a estar pendiente de pago y se notificará al cliente.',
+      () => {
+        const timestamp = new Date().toISOString();
+        setBookings(prev => prev.map(b => {
+          if (b.id === selectedValidationBooking.id) {
+            return {
+              ...b,
+              estado: 'pendiente_pago',
+              comprobanteUrl: undefined,
+              mensajeRechazo: valMessage || 'El comprobante cargado contiene inconsistencias o no es legible. Por favor verifique los datos y vuelva a subirlo.',
+              historialCambios: [
+                ...(b.historialCambios || []),
+                { 
+                  fecha: timestamp, 
+                  usuario: 'Administrador (Gerente)', 
+                  accion: `Comprobante de pago RECHAZADO. Motivo: ${valMessage || 'Inconsistencia en los datos de la transferencia'}. El estado vuelve a Pendiente de Pago.` 
+                }
+              ]
+            };
+          }
+          return b;
+        }));
+        setSelectedValidationBooking(null);
+        setValMessage('');
+        showToast('Pago rechazado y cliente notificado.', 'warning');
+      }
+    );
+  };
+
+
+  // --- REPORTS CALCULATIONS ---
+  const stats = useMemo(() => {
+    // Filter bookings according to reportPeriod and custom dates
+    const filteredBookings = bookings.filter(b => {
+      if (b.estado === 'cancelada') return false; // Exclude cancelled from sales/stats
+      
+      const dateStr = b.fechaTour; // "YYYY-MM-DD"
+      
+      if (reportPeriod === 'today') {
+        const todayStr = new Date().toISOString().split('T')[0]; // Current date
+        // Note: For mock data experience, we also count TBC-8502 date '2026-07-02' as "today" if it fits,
+        // but let's make it match todayStr or the main mock date '2026-07-02'
+        return dateStr === todayStr || dateStr === '2026-07-02'; 
+      }
+      
+      if (reportPeriod === 'week') {
+        // Range 2026-06-28 to 2026-07-05 covers most mock data
+        return dateStr >= '2026-06-28' && dateStr <= '2026-07-05';
+      }
+      
+      if (reportPeriod === 'month') {
+        // Month of July/June 2026
+        return dateStr.startsWith('2026-07') || dateStr.startsWith('2026-06');
+      }
+      
+      if (reportPeriod === 'custom') {
+        const start = reportStartDate;
+        const end = reportEndDate;
+        if (start && end) {
+          return dateStr >= start && dateStr <= end;
+        } else if (start) {
+          return dateStr >= start;
+        } else if (end) {
+          return dateStr <= end;
+        }
+      }
+      
+      return true; // 'all'
+    });
+
+    const totalReservations = filteredBookings.length;
+    const totalRevenue = filteredBookings.filter(b => b.estado === 'confirmada').reduce((sum, curr) => sum + curr.abono, 0);
+    const pendingValidationCount = filteredBookings.filter(b => b.estado === 'pendiente_validacion').length;
+    const pendingCollectAmount = filteredBookings.filter(b => b.estado === 'confirmada').reduce((sum, curr) => sum + curr.saldoPendiente, 0);
+
+    // Sales by day histogram
+    const salesByDate: { [key: string]: number } = {};
+    filteredBookings.forEach(b => {
+      const date = b.fechaTour;
+      salesByDate[date] = (salesByDate[date] || 0) + b.costoTotal;
+    });
+
+    // Tours popularity
+    const toursPopularity: { [key: string]: number } = {};
+    filteredBookings.forEach(b => {
+      toursPopularity[b.tourId] = (toursPopularity[b.tourId] || 0) + 1;
+    });
+
+    const popularToursList = Object.keys(toursPopularity).map(tourId => {
+      const t = tours.find(tour => tour.id === tourId);
+      return {
+        nombre: t ? t.nombre : 'Otro Tour',
+        reservas: toursPopularity[tourId]
+      };
+    }).sort((a, b) => b.reservas - a.reservas);
+
+    return {
+      totalReservations,
+      totalRevenue,
+      pendingValidationCount,
+      pendingCollectAmount,
+      salesByDate,
+      popularToursList
+    };
+  }, [bookings, tours, reportPeriod, reportStartDate, reportEndDate]);
+
+
+  return (
+    <div className="flex flex-col gap-6" id="interactive-prototype-section">
+      
+      {/* PERSONA ENVIRONMENT CONTAINER */}
+      <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-6 shadow-inner">
+        
+        {/* ========================================================================= */}
+        {/* A. CLIENTE INVITADO VIEW */}
+        {/* ========================================================================= */}
+        {persona === 'cliente_invitado' && (
+          <div className="flex flex-col gap-6" id="client-view-container">
+            {/* Header / Sub-navigation */}
+            <div className="flex flex-col sm:flex-row items-center justify-between bg-white border border-slate-200/80 p-4 rounded-xl shadow-sm gap-4">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-600 animate-pulse"></span>
+                <span className="text-sm font-bold text-slate-900">Catálogo de Excursiones en Línea</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 w-full sm:w-auto justify-end">
+                <button
+                  onClick={() => {
+                    setClientSubTab('catalog');
+                    setShowLoginPortal(false);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    clientSubTab === 'catalog' && !showLoginPortal ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                  id="client-subtab-catalog"
+                >
+                  Tours Disponibles
+                </button>
+                <button
+                  onClick={() => {
+                    setClientSubTab('booking_form');
+                    setShowLoginPortal(false);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    clientSubTab === 'booking_form' && !showLoginPortal ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                  id="client-subtab-form"
+                >
+                  Reservar en Línea
+                </button>
+                <button
+                  onClick={() => {
+                    setClientSubTab('track');
+                    setShowLoginPortal(false);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    clientSubTab === 'track' && !showLoginPortal ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                  id="client-subtab-track"
+                >
+                  Consultar Reserva
+                </button>
+                
+                <div className="h-5 w-px bg-slate-200 hidden sm:block mx-1"></div>
+                
+                <button
+                  onClick={() => {
+                    setShowLoginPortal(prev => !prev);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    showLoginPortal ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                  id="btn-goto-login-portal"
+                >
+                  <Lock size={12} />
+                  Acceso Personal
+                </button>
+              </div>
+            </div>
+
+            {/* Render Login Portal if requested */}
+            {showLoginPortal ? (
+              <div className="max-w-md mx-auto w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xl animate-fade-in my-4">
+                <div className="text-center mb-6">
+                  <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-700 mb-3 border border-slate-200">
+                    <Lock size={20} />
+                  </div>
+                  <h3 className="font-bold text-xl text-slate-950">Acceso de Personal</h3>
+                  <p className="text-xs text-slate-500 mt-1">Ingresa tus credenciales autorizadas de Travel Boca Chica</p>
+                </div>
+
+                {loginError && (
+                  <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+                  setLoginError('');
+                  if (loginEmail === 'carlos@travelbocachica.com' && loginPassword === 'carlos123') {
+                    setPersona('operador');
+                    setOperatorSubTab('dashboard');
+                    setShowLoginPortal(false);
+                  } else if (loginEmail === 'admin@travelbocachica.com' && loginPassword === 'admin123') {
+                    setPersona('administrador');
+                    setAdminSubTab('dashboard');
+                    setShowLoginPortal(false);
+                  } else {
+                    setLoginError('Credenciales inválidas. Por favor verifique el correo y contraseña.');
+                  }
+                }} className="flex flex-col gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
+                    <input 
+                      type="email" 
+                      placeholder="carlos@travelbocachica.com"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Contraseña</label>
+                    <input 
+                      type="password" 
+                      placeholder="••••••••"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <Unlock size={14} />
+                    Iniciar Sesión
+                  </button>
+
+                  <div className="border-t border-slate-100 pt-4 mt-2">
+                    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 text-center">
+                      Acceso de Prueba Rápido (Consola)
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLoginEmail('carlos@travelbocachica.com');
+                          setLoginPassword('carlos123');
+                          setPersona('operador');
+                          setOperatorSubTab('dashboard');
+                          setShowLoginPortal(false);
+                        }}
+                        className="p-2 border border-slate-200 rounded-lg bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-800 transition-colors text-center text-[11px] font-bold"
+                      >
+                        🧑‍💼 Operador Carlos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLoginEmail('admin@travelbocachica.com');
+                          setLoginPassword('admin123');
+                          setPersona('administrador');
+                          setAdminSubTab('dashboard');
+                          setShowLoginPortal(false);
+                        }}
+                        className="p-2 border border-slate-200 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 transition-colors text-center text-[11px] font-bold"
+                      >
+                        🛡️ Administrador
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLoginPortal(false);
+                      setLoginError('');
+                    }}
+                    className="text-center text-slate-500 hover:text-slate-800 text-xs font-semibold mt-2"
+                  >
+                    Cancelar y Volver
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <>
+                {/* View switcher */}
+                {clientSubTab === 'catalog' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {tours.map((tour) => (
+                  <div key={tour.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col">
+                    <img 
+                      src={tour.imagen} 
+                      alt={tour.nombre} 
+                      className="h-48 w-full object-cover" 
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="p-5 flex flex-col flex-1 gap-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-bold text-slate-900 text-lg leading-tight">{tour.nombre}</h4>
+                        <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                          <Clock size={12} />
+                          {tour.duracion}
+                        </span>
+                      </div>
+                      <p className="text-sm text-slate-500 line-clamp-3">{tour.descripcion}</p>
+                      
+                      <div className="mt-auto pt-4 border-t border-slate-100 flex items-center justify-between">
+                        <div>
+                          <div className="text-xs text-slate-400">Precios desde</div>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-xl font-black text-slate-900">${tour.precioAdulto.toFixed(2)}</span>
+                            <span className="text-xs text-slate-400">Adulto</span>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setSelectedTourId(tour.id);
+                            setClientSubTab('booking_form');
+                          }}
+                          className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5"
+                          id={`btn-tour-reserve-${tour.id}`}
+                        >
+                          <Calendar size={13} />
+                          Reservar Ahora
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {clientSubTab === 'booking_form' && (
+              <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm max-w-4xl mx-auto w-full">
+                <div className="flex items-center gap-2 mb-6 pb-4 border-b">
+                  <Sparkles className="text-sky-500" size={20} />
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-lg">Formulario de Reserva como Invitado</h4>
+                    <p className="text-xs text-slate-400">No se requiere registrar cuenta. Se le asignará un código único para seguimiento.</p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleClientBookingSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                  {/* Left Column - Details */}
+                  <div className="md:col-span-7 flex flex-col gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Seleccionar Tour Turístico</label>
+                      <select 
+                        value={selectedTourId} 
+                        onChange={(e) => setSelectedTourId(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                        id="client-form-tour"
+                      >
+                        {tours.map(t => (
+                          <option key={t.id} value={t.id}>{t.nombre} (Adultos: ${t.precioAdulto} / Niños: ${t.precioNino})</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Fecha del Tour</label>
+                        <input 
+                          type="date" 
+                          value={selectedDate}
+                          onChange={(e) => setSelectedDate(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                          id="client-form-date"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Hora de Salida</label>
+                        <select 
+                          value={selectedTime}
+                          onChange={(e) => setSelectedTime(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                          id="client-form-time"
+                        >
+                          <option value="07:30">07:30 AM</option>
+                          <option value="08:30">08:30 AM</option>
+                          <option value="09:00">09:00 AM</option>
+                          <option value="10:00">10:00 AM</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Cantidad de Adultos</label>
+                        <input 
+                          type="number" 
+                          min="1" 
+                          max="20"
+                          value={numAdults}
+                          onChange={(e) => setNumAdults(parseInt(e.target.value) || 1)}
+                          className="w-full bg-white border border-slate-200 p-2 rounded-lg text-sm text-slate-800"
+                          id="client-form-adults"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Cantidad de Niños</label>
+                        <input 
+                          type="number" 
+                          min="0" 
+                          max="20"
+                          value={numKids}
+                          onChange={(e) => setNumKids(parseInt(e.target.value) || 0)}
+                          className="w-full bg-white border border-slate-200 p-2 rounded-lg text-sm text-slate-800"
+                          id="client-form-kids"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
+                      <h5 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Datos de Contacto</h5>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Nombre Completo (Turista Principal)</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej. Patricia Villalaz"
+                          value={clientName}
+                          onChange={(e) => setClientName(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800 focus:bg-white"
+                          id="client-form-name"
+                          required
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-500 mb-1">Teléfono Móvil (WhatsApp)</label>
+                          <input 
+                            type="tel" 
+                            placeholder="Ej. +507 6891-1122"
+                            value={clientPhone}
+                            onChange={(e) => setClientPhone(e.target.value)}
+                            className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800 focus:bg-white"
+                            id="client-form-phone"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-500 mb-1">Correo Electrónico (Opcional)</label>
+                          <input 
+                            type="email" 
+                            placeholder="Ej. patricia@example.com"
+                            value={clientEmail}
+                            onChange={(e) => setClientEmail(e.target.value)}
+                            className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800 focus:bg-white"
+                            id="client-form-email"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Notas Especiales o Requerimientos de Salud</label>
+                        <textarea 
+                          placeholder="Ej. Alergia a mariscos, viajan niños de 3 años, asistencia silla de ruedas, etc."
+                          value={clientNotes}
+                          onChange={(e) => setClientNotes(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800 h-20 focus:bg-white"
+                          id="client-form-notes"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column - Summary & Method */}
+                  <div className="md:col-span-5 bg-slate-50 border border-slate-100 rounded-xl p-5 flex flex-col gap-4">
+                    <h5 className="font-bold text-slate-800 text-sm pb-2 border-b">Desglose de Cotización</h5>
+                    
+                    <div className="flex flex-col gap-2 text-sm text-slate-600">
+                      <div className="flex justify-between">
+                        <span>Adultos ({numAdults} x ${selectedTour.precioAdulto})</span>
+                        <span className="font-mono text-slate-900">${costCalculations.costAdults.toFixed(2)}</span>
+                      </div>
+                      {numKids > 0 && (
+                        <div className="flex justify-between">
+                          <span>Niños ({numKids} x ${selectedTour.precioNino})</span>
+                          <span className="font-mono text-slate-900">${costCalculations.costKids.toFixed(2)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between pt-2 border-t font-bold text-base text-slate-900">
+                        <span>Costo Total</span>
+                        <span className="font-mono">${costCalculations.total.toFixed(2)}</span>
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-amber-50 border border-amber-100 rounded-lg flex gap-2">
+                      <AlertCircle className="text-amber-500 shrink-0 mt-0.5" size={16} />
+                      <div className="text-xs text-amber-900">
+                        <span className="font-bold">Abono Mínimo (50%):</span> Se requiere transferir un abono de <span className="font-mono font-bold">${costCalculations.abonoMinimo.toFixed(2)}</span> para asegurar la reserva. El saldo restante se paga el día del tour.
+                      </div>
+                    </div>
+
+                    <div className="pt-2">
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Método de Pago para el Abono</label>
+                      <div className="flex flex-col gap-2">
+                        <label className="flex items-center gap-2 p-2.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors">
+                          <input 
+                            type="radio" 
+                            name="payment_method" 
+                            checked={clientPaymentMethod === 'Yappy'}
+                            onChange={() => setClientPaymentMethod('Yappy')}
+                            className="text-sky-600"
+                            id="radio-payment-yappy"
+                          />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 block">Yappy (@travelbocachica)</span>
+                            <span className="text-[10px] text-slate-400">Directorio de Yappy o celular</span>
+                          </div>
+                        </label>
+                        <label className="flex items-center gap-2 p-2.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors">
+                          <input 
+                            type="radio" 
+                            name="payment_method" 
+                            checked={clientPaymentMethod === 'ACH'}
+                            onChange={() => setClientPaymentMethod('ACH')}
+                            className="text-sky-600"
+                            id="radio-payment-ach"
+                          />
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 block">Transferencia ACH</span>
+                            <span className="text-[10px] text-slate-400">Banco General - Cuenta corriente</span>
+                          </div>
+                        </label>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 mt-4 bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm rounded-lg shadow-sm transition-colors flex items-center justify-center gap-2"
+                      id="btn-client-form-submit"
+                    >
+                      <CheckCircle2 size={16} />
+                      Enviar y Solicitar Reserva
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {clientSubTab === 'success' && justCreatedBooking && (
+              <div className="bg-white border border-emerald-100 rounded-2xl p-6 md:p-8 shadow-md max-w-2xl mx-auto w-full text-center flex flex-col items-center gap-6">
+                <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 animate-bounce">
+                  <CheckCircle2 size={36} />
+                </div>
+
+                <div>
+                  <h4 className="font-black text-slate-900 text-2xl">¡Petición de Reserva Registrada!</h4>
+                  <p className="text-sm text-slate-500 mt-1">Hemos recibido sus datos para el tour. Su código de reserva único de seguimiento es:</p>
+                  <div className="mt-4 inline-block px-6 py-3 bg-slate-950 text-emerald-400 font-mono text-2xl font-black rounded-lg border border-slate-800 tracking-wider shadow-inner" id="success-booking-id">
+                    {justCreatedBooking.id}
+                  </div>
+                </div>
+
+                <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-5 text-left flex flex-col gap-3">
+                  <h5 className="font-bold text-slate-950 text-sm">Instrucciones para Asegurar su Reserva</h5>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Para que el administrador valide su cupo y autorice el zarpe, debe realizar el abono del 50% (<span className="font-mono font-bold">${(justCreatedBooking.costoTotal * 0.50).toFixed(2)}</span>) utilizando el método seleccionado:
+                  </p>
+                  
+                  <div className="p-3 bg-white border border-slate-200 rounded-lg font-mono text-xs whitespace-pre-line text-slate-700">
+                    {PAYMENT_METHODS[justCreatedBooking.metodoPago].detalles}
+                  </div>
+                  
+                  <p className="text-xs text-slate-500 italic">
+                    {PAYMENT_METHODS[justCreatedBooking.metodoPago].instrucciones}
+                  </p>
+                </div>
+
+                {/* Receipt Upload area inside success */}
+                <div className="w-full pt-4 border-t flex flex-col gap-4 text-left">
+                  <h5 className="font-bold text-slate-900 text-sm">Subir Comprobante de Pago de Forma Inmediata</h5>
+                  
+                  <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:border-sky-500 hover:bg-slate-50 transition-all relative">
+                    <input 
+                      type="file" 
+                      accept="image/*,application/pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            setMockFileName(file.name);
+                            setCustomFileUrl(reader.result as string);
+                            setCustomFileType(file.type);
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <div className="flex flex-col items-center gap-2">
+                      <Upload className="text-slate-400" size={28} />
+                      {mockFileName ? (
+                        <div>
+                          <span className="text-xs font-bold text-slate-800 block truncate max-w-xs">{mockFileName}</span>
+                          <span className="text-[10px] text-slate-400 block">{customFileType || 'Archivo de pago'}</span>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="text-xs font-bold text-slate-600 block">Arrastre o haga clic para subir comprobante</span>
+                          <span className="text-[10px] text-slate-400 block">Soporta imágenes (PNG, JPG) o documentos PDF</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-between items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMockFileName('captura_yappy_pago_8819.png');
+                        setCustomFileUrl('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80');
+                        setCustomFileType('image/png');
+                      }}
+                      className="text-xs text-sky-600 hover:underline font-bold"
+                    >
+                      ⚡ Cargar Comprobante Demo
+                    </button>
+
+                    {mockFileName && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMockFileName('');
+                          setCustomFileUrl('');
+                          setCustomFileType('');
+                        }}
+                        className="text-xs text-rose-600 hover:underline font-semibold"
+                      >
+                        Remover
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={() => handleUploadReceipt(justCreatedBooking.id, customFileUrl, mockFileName, customFileType)}
+                    disabled={uploadProgress || !mockFileName}
+                    className={`w-full py-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                      !mockFileName 
+                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed' 
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                    id="btn-upload-receipt-success"
+                  >
+                    <Upload size={14} />
+                    {uploadProgress ? 'Enviando archivo...' : 'Enviar Comprobante al Administrador'}
+                  </button>
+                </div>
+
+                <button 
+                  onClick={() => {
+                    setSearchCode(justCreatedBooking.id);
+                    setSearchPhone(justCreatedBooking.telefonoCliente);
+                    setClientSubTab('track');
+                    // Find it in state to display
+                    const updated = bookings.find(b => b.id === justCreatedBooking.id);
+                    if (updated) setTrackedBooking(updated);
+                  }}
+                  className="text-sky-600 hover:text-sky-800 text-xs font-bold flex items-center gap-1"
+                  id="btn-goto-track-success"
+                >
+                  <Eye size={14} />
+                  Ir a consultar estado actual de mi reserva
+                </button>
+              </div>
+            )}
+
+            {clientSubTab === 'track' && (
+              <div className="max-w-xl mx-auto w-full flex flex-col gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+                  <h4 className="font-bold text-slate-900 text-lg mb-4 text-center">Consultar Mi Estado de Reserva</h4>
+                  <form onSubmit={handleSearchBooking} className="flex flex-col gap-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Código de Reserva</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej. TBC-8501" 
+                          value={searchCode}
+                          onChange={(e) => setSearchCode(e.target.value)}
+                          className="w-full bg-slate-50 border p-2.5 rounded-lg font-mono text-sm uppercase text-slate-800 focus:bg-white"
+                          id="search-booking-code"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Teléfono de Contacto</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej. 6234-5678" 
+                          value={searchPhone}
+                          onChange={(e) => setSearchPhone(e.target.value)}
+                          className="w-full bg-slate-50 border p-2.5 rounded-lg text-sm text-slate-800 focus:bg-white"
+                          id="search-booking-phone"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <button 
+                      type="submit" 
+                      className="py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                      id="btn-search-booking-submit"
+                    >
+                      <Search size={14} />
+                      Buscar Registro
+                    </button>
+                  </form>
+
+                  {trackError && (
+                    <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mt-3 flex gap-1.5">
+                      <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                      <span>{trackError}</span>
+                    </div>
+                  )}
+                </div>
+
+                {trackedBooking && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col gap-4 animate-fade-in" id="tracked-booking-result">
+                    <div className="flex justify-between items-center pb-3 border-b">
+                      <div>
+                        <span className="text-xs text-slate-400">Reserva de</span>
+                        <h5 className="font-bold text-slate-900 text-sm">{trackedBooking.nombreCliente}</h5>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded text-xs font-bold uppercase ${
+                        trackedBooking.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
+                        trackedBooking.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
+                        trackedBooking.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
+                      }`} id="tracked-booking-status-badge">
+                        {trackedBooking.estado === 'confirmada' ? 'Confirmada' :
+                         trackedBooking.estado === 'pendiente_validacion' ? 'Pendiente Validación' :
+                         trackedBooking.estado === 'cancelada' ? 'Cancelada' : 'Pendiente Pago'}
+                      </span>
+                    </div>
+
+                    {/* Timeline Tracker widget */}
+                    <div className="py-2">
+                      <h6 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">Línea de Tiempo del Estado</h6>
+                      <div className="flex items-center justify-between relative">
+                        {/* Connecting Line */}
+                        <div className="absolute left-6 right-6 top-4 h-0.5 bg-slate-200 -z-0"></div>
+                        <div className="absolute left-6 top-4 h-0.5 bg-sky-500 -z-0 transition-all" style={{
+                          width: trackedBooking.estado === 'confirmada' ? '100%' : 
+                                 trackedBooking.estado === 'pendiente_validacion' ? '50%' : '0%'
+                        }}></div>
+
+                        {/* Steps */}
+                        <div className="flex flex-col items-center gap-1 z-10 relative">
+                          <div className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-xs font-bold border-2 ${
+                            trackedBooking.estado !== 'cancelada' ? 'bg-sky-500 text-white border-sky-500' : 'bg-slate-200 text-slate-400 border-slate-200'
+                          }`}>1</div>
+                          <span className="text-[10px] font-bold text-slate-500">Reservado</span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1 z-10 relative">
+                          <div className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-xs font-bold border-2 ${
+                            trackedBooking.estado === 'pendiente_validacion' || trackedBooking.estado === 'confirmada'
+                              ? 'bg-sky-500 text-white border-sky-500' 
+                              : 'bg-white text-slate-400 border-slate-200'
+                          }`}>2</div>
+                          <span className="text-[10px] font-bold text-slate-500">Pago Recibido</span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1 z-10 relative">
+                          <div className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-xs font-bold border-2 ${
+                            trackedBooking.estado === 'confirmada' 
+                              ? 'bg-emerald-500 text-white border-emerald-500' 
+                              : 'bg-white text-slate-400 border-slate-200'
+                          }`}>3</div>
+                          <span className="text-[10px] font-bold text-slate-500">Confirmado</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-slate-100 text-xs">
+                      <div>
+                        <span className="text-slate-400 block font-semibold">Tour</span>
+                        <span className="text-slate-800 font-bold">{tours.find(t => t.id === trackedBooking.tourId)?.nombre}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block font-semibold">Fecha y Hora</span>
+                        <span className="text-slate-800 font-bold">{trackedBooking.fechaTour} a las {trackedBooking.horaSalida}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block font-semibold">Pasajeros</span>
+                        <span className="text-slate-800 font-bold">{trackedBooking.cantidadAdultos} Adultos / {trackedBooking.cantidadNinos} Niños</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block font-semibold">Costo Total</span>
+                        <span className="text-slate-800 font-bold font-mono">${trackedBooking.costoTotal.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block font-semibold">Monto Abonado</span>
+                        <span className="text-emerald-700 font-black font-mono">${trackedBooking.abono.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block font-semibold">Saldo Pendiente (Muelle)</span>
+                        <span className="text-rose-600 font-black font-mono">${trackedBooking.saldoPendiente.toFixed(2)}</span>
+                      </div>
+                    </div>
+
+                    {trackedBooking.estado === 'confirmada' && (
+                      <div className="p-3 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg text-xs flex flex-col gap-1.5 shadow-sm">
+                        <div className="flex items-center gap-1 font-bold">
+                          <CheckCircle2 size={14} className="text-emerald-600" />
+                          <span>¡RESERVA CONFIRMADA Y LISTA PARA EL ZARPE!</span>
+                        </div>
+                        <p className="leading-relaxed font-normal">
+                          Su pago ha sido verificado. Presente este código <strong className="font-mono">{trackedBooking.id}</strong> en el muelle de Boca Chica.
+                        </p>
+                        <div className="mt-2 pt-2 border-t border-emerald-100 grid grid-cols-2 gap-1 text-[11px] font-semibold text-emerald-800">
+                          <div>⛵ Lancha: <span className="font-bold text-slate-800">{boats.find(b => b.id === trackedBooking.lanchaId)?.nombre || 'Asignada'}</span></div>
+                          <div>👤 Guía / Capitán: <span className="font-bold text-slate-800">{guides.find(g => g.id === trackedBooking.guiaId)?.nombre || 'Asignado'}</span></div>
+                        </div>
+                      </div>
+                    )}
+
+                    {trackedBooking.estado === 'pendiente_pago' && (
+                      <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-col gap-3">
+                        {trackedBooking.mensajeRechazo && (
+                          <div className="bg-rose-50 border border-rose-100 p-2.5 rounded-lg text-rose-800 text-[11px] flex items-start gap-1.5">
+                            <AlertCircle className="text-rose-500 shrink-0 mt-0.5" size={14} />
+                            <div>
+                              <span className="font-bold block">Motivo del rechazo de su pago:</span>
+                              <p className="mt-0.5 italic text-[11px] font-medium leading-relaxed">"{trackedBooking.mensajeRechazo}"</p>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="text-xs text-amber-900 leading-normal flex items-start gap-1.5">
+                          <AlertCircle size={15} className="text-amber-500 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="font-bold">Acción Requerida:</span> Por favor suba su comprobante de transferencia bancaria de <span className="font-mono font-bold">${(trackedBooking.costoTotal * 0.5).toFixed(2)}</span> para que podamos autorizar su espacio.
+                          </div>
+                        </div>
+
+                        <div className="border-2 border-dashed border-amber-300 rounded-xl p-3 text-center cursor-pointer hover:bg-amber-50/50 transition-all relative">
+                          <input 
+                            type="file" 
+                            accept="image/*,application/pdf"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onloadend = () => {
+                                  setMockFileName(file.name);
+                                  setCustomFileUrl(reader.result as string);
+                                  setCustomFileType(file.type);
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          />
+                          <div className="flex flex-col items-center gap-1">
+                            <Upload className="text-amber-600" size={20} />
+                            {mockFileName ? (
+                              <div>
+                                <span className="text-[11px] font-bold text-slate-800 block truncate max-w-xs">{mockFileName}</span>
+                                <span className="text-[9px] text-slate-400 block">{customFileType || 'Archivo de pago'}</span>
+                              </div>
+                            ) : (
+                              <div>
+                                <span className="text-[11px] font-bold text-slate-600 block">Arrastre o seleccione comprobante</span>
+                                <span className="text-[9px] text-slate-400 block">Imagen (PNG, JPG) o PDF</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex justify-between items-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMockFileName('captura_ach_pago.png');
+                              setCustomFileUrl('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80');
+                              setCustomFileType('image/png');
+                            }}
+                            className="text-[10px] text-sky-600 hover:underline font-bold"
+                          >
+                            ⚡ Cargar Comprobante Demo
+                          </button>
+                          
+                          {mockFileName && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMockFileName('');
+                                setCustomFileUrl('');
+                                setCustomFileType('');
+                              }}
+                              className="text-[10px] text-rose-600 hover:underline font-semibold"
+                            >
+                              Remover
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          onClick={() => handleUploadReceipt(trackedBooking.id, customFileUrl, mockFileName, customFileType)}
+                          disabled={uploadProgress || !mockFileName}
+                          className={`w-full py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                            !mockFileName 
+                              ? 'bg-slate-200 text-slate-400 cursor-not-allowed' 
+                              : 'bg-amber-500 hover:bg-amber-600 text-white'
+                          }`}
+                          id="btn-upload-receipt-track"
+                        >
+                          <Upload size={14} />
+                          {uploadProgress ? 'Enviando archivo...' : 'Enviar Comprobante'}
+                        </button>
+                      </div>
+                    )}
+
+                    {trackedBooking.estado === 'pendiente_validacion' && (
+                      <div className="p-3 bg-blue-50 text-blue-900 border border-blue-100 rounded-lg text-xs flex gap-1.5">
+                        <Clock size={16} className="text-blue-500 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-bold block">Comprobante en Validación</span>
+                          <span className="font-normal block mt-0.5">El administrador está cotejando la transferencia bancaria con el extracto bancario en línea. Esto suele tomar menos de 1 hora.</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="border-t border-slate-100 pt-3 flex flex-col sm:flex-row gap-2 justify-between items-center mt-2">
+                      <span className="text-[11px] text-slate-500 font-semibold text-center sm:text-left">¿Desea descargar o revisar su comprobante de facturación?</span>
+                      <button
+                        onClick={() => setInvoiceBooking(trackedBooking)}
+                        className="w-full sm:w-auto px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        id="btn-track-view-invoice"
+                      >
+                        <FileText size={14} />
+                        <span>Ver Factura Digital</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    )}
+
+
+        {/* ========================================================================= */}
+        {/* B. OPERADOR VIEW */}
+        {/* ========================================================================= */}
+        {persona === 'operador' && (
+          <div className="flex flex-col gap-6" id="operator-view-container">
+            {/* Header / Sub-navigation */}
+            <div className="flex flex-col sm:flex-row items-center justify-between bg-slate-900 text-white p-4 rounded-xl shadow-md gap-4">
+              <div className="flex items-center gap-2">
+                <Compass className="text-amber-400" size={20} />
+                <div>
+                  <span className="text-sm font-bold block">Backoffice: Panel del Operador</span>
+                  <span className="text-[10px] text-amber-200 block">Bienvenido, Carlos Méndez</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1 w-full sm:w-auto">
+                <button
+                  onClick={() => setOperatorSubTab('dashboard')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operatorSubTab === 'dashboard' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="op-subtab-dashboard"
+                >
+                  Resumen Diario
+                </button>
+                <button
+                  onClick={() => setOperatorSubTab('bookings')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operatorSubTab === 'bookings' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="op-subtab-bookings"
+                >
+                  Agenda de Reservas
+                </button>
+                <button
+                  onClick={() => {
+                    setSelectedExistingClient(null);
+                    setOperatorSubTab('new_manual');
+                  }}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operatorSubTab === 'new_manual' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="op-subtab-new"
+                >
+                  Nueva Reserva (Llamada/WA)
+                </button>
+                <button
+                  onClick={() => setOperatorSubTab('clients')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operatorSubTab === 'clients' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="op-subtab-clients"
+                >
+                  Directorio Clientes
+                </button>
+                <div className="w-[1px] h-6 bg-white/20 self-center hidden sm:block mx-1"></div>
+                <button
+                  onClick={() => {
+                    setPersona('cliente_invitado');
+                    showToast('Sesión de Operador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                  }}
+                  className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
+                  id="op-subtab-logout"
+                  title="Salir al Portal Público"
+                >
+                  <LogOut size={13} />
+                  <span>Salir</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Operator sub-views */}
+            {operatorSubTab === 'dashboard' && (
+              <div className="flex flex-col gap-6">
+                {/* Stats Widgets */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-xs text-slate-400 block font-semibold">Total Reservas</span>
+                    <span className="text-2xl font-black text-slate-900 block mt-1">{bookings.length}</span>
+                  </div>
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-xs text-slate-400 block font-semibold">Por Validar</span>
+                    <span className="text-2xl font-black text-amber-600 block mt-1">
+                      {bookings.filter(b => b.estado === 'pendiente_validacion').length}
+                    </span>
+                  </div>
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-xs text-slate-400 block font-semibold">Confirmadas</span>
+                    <span className="text-2xl font-black text-emerald-600 block mt-1">
+                      {bookings.filter(b => b.estado === 'confirmada').length}
+                    </span>
+                  </div>
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-xs text-slate-400 block font-semibold">Clientes en DB</span>
+                    <span className="text-2xl font-black text-sky-600 block mt-1">{clients.length}</span>
+                  </div>
+                </div>
+
+                {/* Conflict Alert Simulation Banner for Carlos */}
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex gap-3 shadow-sm">
+                  <AlertCircle className="text-amber-500 shrink-0 mt-1" size={24} />
+                  <div>
+                    <h5 className="font-bold text-amber-900 text-sm">Prevención Inteligente de Conflictos (Overbooking)</h5>
+                    <p className="text-xs text-amber-800 leading-relaxed mt-1">
+                      Para mitigar el problema histórico de la libreta, el simulador analiza en tiempo real las reservas para alertarte de colisiones. Para verlo en acción, ve a **Nueva Reserva** y crea una reserva con datos de un cliente en la misma fecha de un tour que ya esté lleno, o simula como **Administrador** y trata de asignar la misma lancha al mismo día. El sistema alertará visualmente de inmediato.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Today's agenda snippet */}
+                <div className="bg-white border rounded-xl p-5 shadow-sm">
+                  <h4 className="font-bold text-slate-900 text-sm mb-4">Reservas Críticas Recientes</h4>
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-500 font-bold">
+                          <th className="p-2.5">Código</th>
+                          <th className="p-2.5">Cliente</th>
+                          <th className="p-2.5">Fecha</th>
+                          <th className="p-2.5">Tour</th>
+                          <th className="p-2.5">Costo</th>
+                          <th className="p-2.5">Abonado</th>
+                          <th className="p-2.5">Método</th>
+                          <th className="p-2.5">Estado</th>
+                          <th className="p-2.5 text-center">Acción</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-50">
+                        {bookings.slice(0, 5).map(b => (
+                          <tr key={b.id} className="hover:bg-slate-50">
+                            <td className="p-2.5 font-mono font-bold text-slate-900">{b.id}</td>
+                            <td className="p-2.5">{b.nombreCliente}<br/><span className="text-[10px] text-slate-400">{b.telefonoCliente}</span></td>
+                            <td className="p-2.5">{b.fechaTour} {b.horaSalida}</td>
+                            <td className="p-2.5 truncate max-w-[150px]">{tours.find(t => t.id === b.tourId)?.nombre}</td>
+                            <td className="p-2.5 font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
+                            <td className="p-2.5 font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
+                            <td className="p-2.5">{b.metodoPago}</td>
+                            <td className="p-2.5">
+                              {b.mensajeRechazo ? (
+                                <div className="flex flex-col gap-0.5 items-center">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
+                                    Pago Rechazado
+                                  </span>
+                                  <span className="text-[9px] text-rose-600 font-medium italic max-w-[120px] truncate block text-center" title={b.mensajeRechazo}>
+                                    "{b.mensajeRechazo}"
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
+                                  b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
+                                  b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
+                                }`}>{b.estado}</span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-center flex items-center justify-center gap-0.5">
+                              <button
+                                onClick={() => setInvoiceBooking(b)}
+                                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
+                                title="Ver Factura"
+                                id={`btn-summary-invoice-${b.id}`}
+                              >
+                                <FileText size={13} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteBooking(b.id)}
+                                className="p-1.5 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
+                                title="Eliminar Reserva"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {operatorSubTab === 'bookings' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4 border-b">
+                  <h4 className="font-bold text-slate-900 text-sm">Buscador y Agenda de Reservas</h4>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-2.5 top-2.5 text-slate-400" size={15} />
+                    <input 
+                      type="text" 
+                      placeholder="Buscar por código, nombre o cel..."
+                      value={opSearchTerm}
+                      onChange={(e) => setOpSearchTerm(e.target.value)}
+                      className="w-full bg-slate-50 border pl-8 pr-3 py-1.5 rounded-lg text-xs"
+                      id="op-search-bookings-input"
+                    />
+                  </div>
+                </div>
+
+                {/* Filtros de Estado */}
+                <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-2">Filtrar por Estado:</span>
+                  {[
+                    { id: 'todas', label: 'Todas las Reservas', color: 'bg-slate-100 text-slate-800' },
+                    { id: 'confirmadas', label: 'Confirmadas 🟢', color: 'bg-emerald-50 text-emerald-800' },
+                    { id: 'rechazadas', label: 'Pagos Rechazados 🔴', color: 'bg-rose-50 text-rose-800' },
+                    { id: 'pendientes_validacion', label: 'Pendiente Validación 🟡', color: 'bg-amber-50 text-amber-800' },
+                    { id: 'pendientes_pago', label: 'Pendiente Pago ⚪', color: 'bg-slate-50 text-slate-600' },
+                    { id: 'canceladas', label: 'Canceladas ✖️', color: 'bg-slate-100 text-slate-500' }
+                  ].map(tab => {
+                    const active = opStatusFilter === tab.id;
+                    const count = tab.id === 'todas' ? bookings.length :
+                                  tab.id === 'confirmadas' ? bookings.filter(b => b.estado === 'confirmada').length :
+                                  tab.id === 'rechazadas' ? bookings.filter(b => !!b.mensajeRechazo).length :
+                                  tab.id === 'pendientes_validacion' ? bookings.filter(b => b.estado === 'pendiente_validacion').length :
+                                  tab.id === 'pendientes_pago' ? bookings.filter(b => b.estado === 'pendiente_pago' && !b.mensajeRechazo).length :
+                                  bookings.filter(b => b.estado === 'cancelada').length;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setOpStatusFilter(tab.id as any)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all border cursor-pointer ${
+                          active 
+                            ? 'bg-amber-400 text-slate-950 border-amber-500 shadow-sm font-extrabold' 
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                        id={`op-filter-status-${tab.id}`}
+                      >
+                        {tab.label} <span className={`ml-1 text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-amber-500 text-slate-950' : 'bg-slate-200/60 text-slate-500'}`}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-500 font-bold">
+                        <th className="p-3">Código</th>
+                        <th className="p-3">Cliente / Teléfono</th>
+                        <th className="p-3">Tour / Fecha</th>
+                        <th className="p-3 text-center">Pasajeros</th>
+                        <th className="p-3 text-right">Total</th>
+                        <th className="p-3 text-right">Abonado</th>
+                        <th className="p-3 text-right">Pendiente</th>
+                        <th className="p-3 text-center">Estado</th>
+                        <th className="p-3 text-center">Logística</th>
+                        <th className="p-3 text-center">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {opFilteredBookings.map(b => {
+                        const tour = tours.find(t => t.id === b.tourId);
+                        return (
+                          <tr key={b.id} className="hover:bg-slate-50">
+                            <td className="p-3 font-mono font-bold text-slate-900">{b.id}</td>
+                            <td className="p-3">
+                              <span className="font-bold text-slate-800">{b.nombreCliente}</span>
+                              <div className="text-slate-400 mt-0.5">{b.telefonoCliente}</div>
+                            </td>
+                            <td className="p-3">
+                              <span className="font-bold text-slate-700">{tour?.nombre}</span>
+                              <div className="text-slate-400 mt-0.5">{b.fechaTour} ({b.horaSalida})</div>
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className="font-bold text-slate-800">{b.cantidadAdultos + b.cantidadNinos}</span>
+                              <div className="text-[10px] text-slate-400">({b.cantidadAdultos}A / {b.cantidadNinos}N)</div>
+                            </td>
+                            <td className="p-3 text-right font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</td>
+                            <td className="p-3 text-center">
+                              {b.mensajeRechazo ? (
+                                <div className="flex flex-col gap-0.5 items-center">
+                                  <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
+                                    Pago Rechazado
+                                  </span>
+                                  <span className="text-[9px] text-rose-600 font-medium italic max-w-[130px] truncate block text-center" title={b.mensajeRechazo}>
+                                    "{b.mensajeRechazo}"
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase ${
+                                  b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
+                                  b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
+                                  b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
+                                }`}>{b.estado}</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-center font-semibold text-slate-600">
+                              {b.lanchaId ? (
+                                <div className="flex flex-col items-center gap-0.5">
+                                  <span className="bg-slate-100 text-[10px] px-1.5 py-0.5 rounded text-slate-700 font-bold">⛵ {boats.find(bt => bt.id === b.lanchaId)?.nombre}</span>
+                                  <span className="text-[9px] text-slate-400">👤 {guides.find(g => g.id === b.guiaId)?.nombre}</span>
+                                </div>
+                              ) : (
+                                <span className="text-rose-500 font-bold text-[10px]">Sin lancha</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-center flex items-center justify-center gap-0.5">
+                              <button
+                                onClick={() => setInvoiceBooking(b)}
+                                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
+                                title="Ver Factura"
+                                id={`btn-agenda-invoice-${b.id}`}
+                              >
+                                <FileText size={13} />
+                              </button>
+                              {b.estado !== 'cancelada' && (
+                                <button
+                                  onClick={() => handleCancelBooking(b.id)}
+                                  className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors"
+                                  title="Cancelar Reserva"
+                                  id={`btn-agenda-cancel-${b.id}`}
+                                >
+                                  <Ban size={13} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleDeleteBooking(b.id)}
+                                className="p-2 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
+                                title="Eliminar Reserva"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {operatorSubTab === 'new_manual' && (
+              <div className="bg-white border rounded-xl p-6 shadow-sm max-w-4xl mx-auto w-full">
+                <div className="pb-4 border-b mb-4 flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">Registrar Nueva Reserva Manual</h4>
+                    <p className="text-xs text-slate-400">Ingreso de llamada telefónica o WhatsApp. Se asocia a clientes registrados para evitar duplicidad.</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                  {/* Left panel - select customer */}
+                  <div className="md:col-span-5 border-r md:pr-6">
+                    <h5 className="font-bold text-xs text-slate-500 mb-3 uppercase tracking-wider">Asociar Cliente de la Base de Datos</h5>
+                    
+                    <div className="relative mb-3">
+                      <Search className="absolute left-2 top-2.5 text-slate-400" size={14} />
+                      <input 
+                        type="text" 
+                        placeholder="Buscar cliente existente..."
+                        value={manualClientSearch}
+                        onChange={(e) => setManualClientSearch(e.target.value)}
+                        className="w-full bg-slate-50 border pl-7 pr-3 py-1.5 rounded-lg text-xs"
+                        id="op-manual-search-client-input"
+                      />
+                    </div>
+
+                    <div className="border rounded-lg max-h-48 overflow-y-auto divide-y text-xs">
+                      {clients
+                        .filter(c => c.nombre.toLowerCase().includes(manualClientSearch.toLowerCase()) || c.telefono.includes(manualClientSearch))
+                        .map(c => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setSelectedExistingClient(c)}
+                            className={`w-full text-left p-2 hover:bg-amber-50 transition-colors flex flex-col ${
+                              selectedExistingClient?.id === c.id ? 'bg-amber-100 border-l-4 border-amber-500' : ''
+                            }`}
+                            id={`btn-select-existing-client-${c.id}`}
+                          >
+                            <span className="font-bold text-slate-800">{c.nombre}</span>
+                            <span className="text-[10px] text-slate-500">{c.telefono} | {c.email || 'Sin correo'}</span>
+                          </button>
+                        ))
+                      }
+                    </div>
+
+                    {selectedExistingClient ? (
+                      <div className="mt-4 p-3 bg-emerald-50 border border-emerald-100 rounded-lg text-xs text-emerald-950">
+                        <strong>Cliente Enlazado:</strong> {selectedExistingClient.nombre}<br/>
+                        <strong>Teléfono:</strong> {selectedExistingClient.telefono}
+                        <button 
+                          onClick={() => setSelectedExistingClient(null)}
+                          className="block text-rose-600 hover:underline mt-1 font-bold text-[10px]"
+                        >
+                          Desasociar cliente
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="mt-4 p-3 bg-amber-50 border border-amber-100 rounded-lg text-xs text-amber-900 leading-normal">
+                        <strong>¿Cliente Nuevo?</strong> Si no encuentras al cliente en la lista, puedes darlo de alta primero en la pestaña **Directorio Clientes** o ingresar sus datos rápidos directamente.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right panel - booking details */}
+                  <div className="md:col-span-7">
+                    <form onSubmit={handleManualBookingSubmit} className="flex flex-col gap-4">
+                      {!selectedExistingClient && (
+                        <div className="p-3 bg-slate-50 border rounded-lg flex flex-col gap-2">
+                          <span className="text-[10px] font-bold uppercase text-slate-400">Datos Rápidos de Cliente Nuevo</span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <input 
+                              type="text" 
+                              placeholder="Nombre" 
+                              value={clientName}
+                              onChange={(e) => setClientName(e.target.value)}
+                              className="bg-white border px-2 py-1.5 rounded text-xs"
+                              id="op-manual-new-name"
+                              required={!selectedExistingClient}
+                            />
+                            <input 
+                              type="text" 
+                              placeholder="Teléfono" 
+                              value={clientPhone}
+                              onChange={(e) => setClientPhone(e.target.value)}
+                              className="bg-white border px-2 py-1.5 rounded text-xs"
+                              id="op-manual-new-phone"
+                              required={!selectedExistingClient}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Tour</label>
+                          <select 
+                            value={manualTourId}
+                            onChange={(e) => setManualTourId(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs"
+                            id="op-manual-tour"
+                          >
+                            {tours.map(t => (
+                              <option key={t.id} value={t.id}>{t.nombre}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Fecha Tour</label>
+                          <input 
+                            type="date"
+                            value={manualDate}
+                            onChange={(e) => setManualDate(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs"
+                            id="op-manual-date"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Hora Salida</label>
+                          <select 
+                            value={manualTime}
+                            onChange={(e) => setManualTime(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs"
+                            id="op-manual-time"
+                          >
+                            <option value="07:30">07:30</option>
+                            <option value="08:30">08:30</option>
+                            <option value="09:00">09:00</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Adultos</label>
+                          <input 
+                            type="number"
+                            min="1"
+                            value={manualAdults}
+                            onChange={(e) => setManualAdults(parseInt(e.target.value) || 1)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-center"
+                            id="op-manual-adults"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Niños</label>
+                          <input 
+                            type="number"
+                            min="0"
+                            value={manualKids}
+                            onChange={(e) => setManualKids(parseInt(e.target.value) || 0)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-center"
+                            id="op-manual-kids"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Método de Pago</label>
+                          <select 
+                            value={manualPaymentMethod}
+                            onChange={(e) => setManualPaymentMethod(e.target.value as any)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs"
+                            id="op-manual-payment"
+                          >
+                            <option value="Efectivo">Efectivo en Muelle</option>
+                            <option value="Yappy">Yappy</option>
+                            <option value="ACH">ACH</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Observaciones</label>
+                          <input 
+                            type="text"
+                            placeholder="Ej. Lleva hielera..."
+                            value={manualNotes}
+                            onChange={(e) => setManualNotes(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs"
+                            id="op-manual-notes"
+                          />
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                        id="btn-op-manual-submit"
+                      >
+                        <Plus size={14} />
+                        Crear Reserva en la Base de Datos
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {operatorSubTab === 'clients' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                  {/* Left: Quick Form to register/edit client */}
+                  <div className="md:col-span-5 border-r md:pr-6">
+                    <h4 className="font-bold text-slate-900 text-sm mb-4">
+                      {editingClientId ? 'Editar Ficha de Cliente Registrado' : 'Registrar Ficha de Cliente Nuevo'}
+                    </h4>
+                    <form onSubmit={handleCreateClientManual} className="flex flex-col gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Nombre Completo</label>
+                        <input 
+                          type="text" 
+                          placeholder="Patricia Villalaz"
+                          value={newCliName}
+                          onChange={(e) => setNewCliName(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs"
+                          id="op-new-client-name"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Celular de Contacto</label>
+                        <input 
+                          type="text" 
+                          placeholder="+507 6891-1122"
+                          value={newCliPhone}
+                          onChange={(e) => setNewCliPhone(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs"
+                          id="op-new-client-phone"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Correo Electrónico (Opcional)</label>
+                        <input 
+                          type="email" 
+                          placeholder="patricia@gmail.com"
+                          value={newCliEmail}
+                          onChange={(e) => setNewCliEmail(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs"
+                          id="op-new-client-email"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Notas Médicas o Logísticas Históricas</label>
+                        <textarea 
+                          placeholder="Ej. Silla de ruedas, alergias, prefiere lanchas techadas..."
+                          value={newCliNotes}
+                          onChange={(e) => setNewCliNotes(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs h-16"
+                          id="op-new-client-notes"
+                        />
+                      </div>
+
+                      <div className="flex gap-2">
+                        {editingClientId && (
+                          <button 
+                            type="button" 
+                            onClick={() => {
+                              setEditingClientId(null);
+                              setNewCliName('');
+                              setNewCliPhone('');
+                              setNewCliEmail('');
+                              setNewCliNotes('');
+                              showToast('Edición cancelada.', 'info');
+                            }}
+                            className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                        <button 
+                          type="submit" 
+                          className="flex-[2] py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1"
+                          id="btn-op-create-client"
+                        >
+                          <UserPlus size={14} />
+                          {editingClientId ? 'Actualizar Cliente' : 'Guardar Cliente'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  {/* Right: Client List table */}
+                  <div className="md:col-span-7">
+                    <h4 className="font-bold text-slate-900 text-sm mb-4">Directorio de Clientes Centralizado</h4>
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 text-slate-500 font-bold">
+                            <th className="p-2">Nombre</th>
+                            <th className="p-2">Teléfono</th>
+                            <th className="p-2">Correo</th>
+                            <th className="p-2">Fecha Alta</th>
+                            <th className="p-2">Notas</th>
+                            <th className="p-2 text-right">Acción</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50">
+                          {clients.map(c => (
+                            <tr key={c.id} className={`hover:bg-slate-50 transition-colors ${editingClientId === c.id ? 'bg-amber-50/50' : ''}`}>
+                              <td className="p-2 font-bold text-slate-800">{c.nombre}</td>
+                              <td className="p-2 font-mono">{c.telefono}</td>
+                              <td className="p-2 text-slate-500">{c.email || '-'}</td>
+                              <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
+                              <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
+                              <td className="p-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingClientId(c.id);
+                                    setNewCliName(c.nombre);
+                                    setNewCliPhone(c.telefono);
+                                    setNewCliEmail(c.email || '');
+                                    setNewCliNotes(c.notas || '');
+                                    showToast(`Ficha de ${c.nombre} cargada en formulario.`, 'info');
+                                  }}
+                                  className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-[10px] rounded transition-all"
+                                >
+                                  Editar
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+
+        {/* ========================================================================= */}
+        {/* C. ADMINISTRADOR VIEW */}
+        {/* ========================================================================= */}
+        {persona === 'administrador' && (
+          <div className="flex flex-col gap-6" id="admin-view-container">
+            {/* Header / Sub-navigation */}
+            <div className="flex flex-col sm:flex-row items-center justify-between bg-emerald-950 text-white p-4 rounded-xl shadow-md gap-4">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="text-emerald-400" size={20} />
+                <div>
+                  <span className="text-sm font-bold block">Backoffice: Panel de Gerencia y Finanzas</span>
+                  <span className="text-[10px] text-emerald-200 block">Bienvenido, Administrador Principal</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1 w-full sm:w-auto">
+                <button
+                  onClick={() => setAdminSubTab('dashboard')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'dashboard' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-dashboard"
+                >
+                  Resumen Ejecutivo
+                </button>
+                <button
+                  onClick={() => setAdminSubTab('validation')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'validation' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-val"
+                >
+                  Validación Pagos ({bookings.filter(b => b.estado === 'pendiente_validacion').length})
+                </button>
+                <button
+                  onClick={() => setAdminSubTab('bookings')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'bookings' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-bookings"
+                >
+                  Agenda Global
+                </button>
+                <button
+                  onClick={() => setAdminSubTab('new_manual')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'new_manual' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-new-manual"
+                >
+                  Nueva Reserva
+                </button>
+                <button
+                  onClick={() => setAdminSubTab('clients')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'clients' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-clients"
+                >
+                  Clientes
+                </button>
+                <button
+                  onClick={() => setAdminSubTab('reports')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'reports' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-reports"
+                >
+                  Reportes e Ingresos
+                </button>
+                <button
+                  onClick={() => setAdminSubTab('resources')}
+                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    adminSubTab === 'resources' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="admin-subtab-resources"
+                >
+                  Recursos y Lanchas
+                </button>
+                <div className="w-[1px] h-6 bg-white/20 self-center hidden sm:block mx-1"></div>
+                <button
+                  onClick={() => {
+                    setPersona('cliente_invitado');
+                    showToast('Sesión de Administrador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                  }}
+                  className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
+                  id="admin-subtab-logout"
+                  title="Salir al Portal Público"
+                >
+                  <LogOut size={13} />
+                  <span>Salir</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Admin sub-views */}
+            {adminSubTab === 'dashboard' && (
+              <div className="flex flex-col gap-6">
+                {/* Stats indicators */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Ingresos por Validar</span>
+                    <span className="text-2xl font-black text-amber-600 block mt-1">
+                      {bookings.filter(b => b.estado === 'pendiente_validacion').length} Reservas
+                    </span>
+                  </div>
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Ingresos Recaudados</span>
+                    <span className="text-2xl font-black text-emerald-600 block mt-1 font-mono">
+                      ${stats.totalRevenue.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider font-semibold">Cuentas por Cobrar (Muelle)</span>
+                    <span className="text-2xl font-black text-indigo-600 block mt-1 font-mono">
+                      ${stats.pendingCollectAmount.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="bg-white border p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Total Reservas Activas</span>
+                    <span className="text-2xl font-black text-slate-900 block mt-1">{stats.totalReservations}</span>
+                  </div>
+                </div>
+
+                {/* Dashboard logs queue */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Validation alerts */}
+                  <div className="bg-white border rounded-xl p-5 shadow-sm">
+                    <h4 className="font-bold text-slate-900 text-sm mb-4 flex items-center gap-1">
+                      <Clock size={16} className="text-amber-500" />
+                      Pendientes de Validación Inmediata
+                    </h4>
+                    <div className="flex flex-col gap-2">
+                      {bookings.filter(b => b.estado === 'pendiente_validacion').length === 0 ? (
+                        <div className="text-center py-8 text-slate-400 text-xs">
+                          No hay comprobantes pendientes de validación en este momento.
+                        </div>
+                      ) : (
+                        bookings.filter(b => b.estado === 'pendiente_validacion').map(b => (
+                          <div key={b.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs hover:bg-slate-100 transition-colors">
+                            <div>
+                              <span className="font-mono font-bold text-slate-900">{b.id}</span> - <span className="font-bold text-slate-700">{b.nombreCliente}</span>
+                              <div className="text-[10px] text-slate-400 mt-0.5">{INITIAL_TOURS.find(t => t.id === b.tourId)?.nombre} | {b.fechaTour}</div>
+                            </div>
+                            <button
+                              onClick={() => {
+                                handleSelectValidation(b);
+                                setAdminSubTab('validation');
+                              }}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] rounded"
+                              id={`btn-dashboard-validate-${b.id}`}
+                            >
+                              Validar Pago
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Resource statuses */}
+                  <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-3">
+                    <h4 className="font-bold text-slate-900 text-sm">Estatus Operativo de Lanchas</h4>
+                    <div className="flex flex-col gap-1.5 text-xs">
+                      {boats.map(bt => (
+                        <div key={bt.id} className="flex items-center justify-between p-2 border-b">
+                          <span className="font-bold text-slate-700 flex items-center gap-1">
+                            <Anchor size={13} className="text-slate-400" />
+                            {bt.nombre}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
+                            bt.estado === 'disponible' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                          }`}>{bt.estado}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {adminSubTab === 'validation' && (
+              <div className="flex flex-col gap-6">
+                <div className="bg-white border rounded-xl p-5 shadow-sm">
+                  <h4 className="font-bold text-slate-900 text-sm mb-4">Módulo de Auditoría y Validación de Transferencias</h4>
+                  
+                  {bookings.filter(b => b.estado === 'pendiente_validacion').length === 0 ? (
+                    <div className="text-center py-12 text-slate-400 text-sm">
+                      <FileCheck className="mx-auto text-slate-300 mb-2" size={32} />
+                      ¡Buen trabajo! No quedan comprobantes de pago por validar en el sistema.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                      {/* Left side: validation queue */}
+                      <div className="md:col-span-5 border-r md:pr-6 flex flex-col gap-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Bandeja de Entrada ({bookings.filter(b => b.estado === 'pendiente_validacion').length})</span>
+                        {bookings.filter(b => b.estado === 'pendiente_validacion').map(b => (
+                          <button
+                            key={b.id}
+                            onClick={() => handleSelectValidation(b)}
+                            className={`w-full text-left p-3 rounded-lg border transition-all flex flex-col gap-1 ${
+                              selectedValidationBooking?.id === b.id ? 'bg-emerald-50 border-emerald-500 shadow-sm' : 'hover:bg-slate-50'
+                            }`}
+                            id={`btn-queue-booking-${b.id}`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono font-black text-slate-900">{b.id}</span>
+                              <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-100 text-[9px] font-bold">{b.metodoPago}</span>
+                            </div>
+                            <span className="font-bold text-xs text-slate-700">{b.nombreCliente}</span>
+                            <span className="text-[10px] text-slate-400">{b.fechaTour} | {b.telefonoCliente}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Right side: auditor panel */}
+                      <div className="md:col-span-7">
+                        {selectedValidationBooking ? (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex flex-col gap-4">
+                            <div className="border-b pb-3 flex justify-between items-start">
+                              <div>
+                                <h5 className="font-black text-slate-900 text-sm">Auditor de Pago: {selectedValidationBooking.id}</h5>
+                                <p className="text-[10px] text-slate-400 mt-0.5">Cargado el {selectedValidationBooking.fechaCreacion.split('T')[0]}</p>
+                              </div>
+                              <span className="text-xs font-bold bg-white px-2.5 py-1 rounded border">Costo Total: <span className="font-mono text-slate-900 font-bold">${selectedValidationBooking.costoTotal.toFixed(2)}</span></span>
+                            </div>
+
+                             {/* Comprobante de Pago Adjuntado */}
+                             <div>
+                               <span className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Comprobante de Pago Adjuntado</span>
+                               {selectedValidationBooking.comprobanteUrl ? (
+                                 <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col gap-3 shadow-sm">
+                                   <div className="flex items-center justify-between border-b pb-2">
+                                     <div className="flex items-center gap-1.5">
+                                       <FileText size={16} className="text-emerald-600" />
+                                       <span className="text-xs font-bold text-slate-800 truncate max-w-[180px]">
+                                         {selectedValidationBooking.comprobanteName || 'comprobante_pago.png'}
+                                       </span>
+                                     </div>
+                                     <span className="text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded border border-emerald-100">
+                                       {selectedValidationBooking.metodoPago}
+                                     </span>
+                                   </div>
+
+                                   {/* Render PDF vs Image */}
+                                   {selectedValidationBooking.comprobanteType?.startsWith('application/pdf') || 
+                                    selectedValidationBooking.comprobanteName?.endsWith('.pdf') ||
+                                    selectedValidationBooking.comprobanteUrl.startsWith('data:application/pdf') ? (
+                                     <div className="bg-slate-50 border rounded-lg p-4 flex flex-col items-center gap-2 text-center">
+                                       <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                                         <File size={24} />
+                                       </div>
+                                       <div>
+                                         <span className="text-xs font-bold text-slate-700 block">Archivo de Pago PDF</span>
+                                         <span className="text-[10px] text-slate-400 block mt-0.5">Soportado en navegadores estándar</span>
+                                       </div>
+                                       <a
+                                         href={selectedValidationBooking.comprobanteUrl}
+                                         download={selectedValidationBooking.comprobanteName || `FAC-${selectedValidationBooking.id}-Pago.pdf`}
+                                         target="_blank"
+                                         rel="noopener noreferrer"
+                                         className="mt-1 px-3 py-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-[10px] rounded transition-colors flex items-center gap-1"
+                                       >
+                                         <Eye size={12} />
+                                         Abrir o Descargar PDF
+                                       </a>
+                                     </div>
+                                   ) : (
+                                     <div className="flex flex-col gap-2">
+                                       <div className="relative border rounded-lg overflow-hidden bg-slate-100 max-h-[160px] flex items-center justify-center group">
+                                         <img 
+                                           src={selectedValidationBooking.comprobanteUrl} 
+                                           alt="Comprobante de pago" 
+                                           className="object-contain max-h-[150px] w-full"
+                                           referrerPolicy="no-referrer"
+                                         />
+                                         <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                           <a 
+                                             href={selectedValidationBooking.comprobanteUrl}
+                                             target="_blank" 
+                                             rel="noopener noreferrer"
+                                             className="px-2.5 py-1.5 bg-white text-slate-900 font-bold text-[10px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50"
+                                           >
+                                             <Eye size={11} />
+                                             Ver tamaño completo
+                                           </a>
+                                         </div>
+                                       </div>
+                                       <div className="text-[10px] text-slate-400 text-center">
+                                         Pase el cursor sobre la imagen para ampliar o ver en tamaño completo.
+                                       </div>
+                                     </div>
+                                   )}
+                                   
+                                   {/* Bank Metadata Overlay */}
+                                   <div className="bg-slate-50 p-2.5 rounded text-[10px] text-slate-500 font-mono flex flex-col gap-1 border border-slate-100">
+                                     <div><span className="font-bold text-slate-700">Entidad:</span> Banco General Panamá (Simulado ACH/Yappy)</div>
+                                     <div><span className="font-bold text-slate-700">Origen:</span> {selectedValidationBooking.nombreCliente}</div>
+                                     <div><span className="font-bold text-slate-700">Código de Referencia:</span> {selectedValidationBooking.id}-REF</div>
+                                   </div>
+                                 </div>
+                               ) : (
+                                 <div className="bg-slate-100 text-slate-400 p-8 text-center rounded-lg text-xs">
+                                   No hay comprobante cargado.
+                                 </div>
+                               )}
+                             </div>
+
+                            {/* Logistics and authorization form */}
+                            <form onSubmit={handleConfirmValidation} className="flex flex-col gap-3">
+                              <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Abono Validado Recibido ($)</label>
+                                  <input 
+                                    type="number" 
+                                    value={valAbono}
+                                    onChange={(e) => setValAbono(parseFloat(e.target.value) || 0)}
+                                    className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-mono font-bold"
+                                    id="admin-validate-abono-input"
+                                    required
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Saldo deudor calculado</label>
+                                  <div className="bg-white border p-2 rounded text-xs text-rose-600 font-mono font-bold">
+                                    ${Math.max(0, selectedValidationBooking.costoTotal - valAbono).toFixed(2)}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-3 bg-white p-3 rounded-lg border border-slate-200">
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
+                                    <Anchor size={12} className="text-sky-600" />
+                                    Asignar Lancha (Zarpe)
+                                  </label>
+                                  <select 
+                                    value={valBoatId} 
+                                    onChange={(e) => setValBoatId(e.target.value)}
+                                    className="w-full bg-slate-50 border p-1.5 rounded text-xs"
+                                    id="admin-validate-boat"
+                                    required
+                                  >
+                                    <option value="">-- SELECCIONAR --</option>
+                                    {boats.map(bt => (
+                                      <option key={bt.id} value={bt.id} disabled={bt.estado === 'mantenimiento'}>
+                                        {bt.nombre} (Cap: {bt.capacidadMax}) {bt.estado === 'mantenimiento' ? '[MANTENIMIENTO]' : ''}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">
+                                    <UsersRound size={12} className="text-sky-600" />
+                                    Asignar Guía / Capitán
+                                  </label>
+                                  <select 
+                                    value={valGuideId} 
+                                    onChange={(e) => setValGuideId(e.target.value)}
+                                    className="w-full bg-slate-50 border p-1.5 rounded text-xs"
+                                    id="admin-validate-guide"
+                                    required
+                                  >
+                                    <option value="">-- SELECCIONAR --</option>
+                                    {guides.map(g => (
+                                      <option key={g.id} value={g.id}>{g.nombre}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 flex items-center gap-1 text-slate-600">
+                                  <Sparkles size={11} className="text-amber-500 animate-pulse" />
+                                  Mensaje de Validación / Comentario para el Cliente (Opcional)
+                                </label>
+                                <textarea
+                                  placeholder="Ej: Su abono ha sido verificado con éxito. ¡Todo listo para su aventura en Boca Chica!"
+                                  value={valMessage}
+                                  onChange={(e) => setValMessage(e.target.value)}
+                                  className="w-full bg-white border border-slate-200 p-2 rounded text-xs text-slate-800 h-16 resize-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                                  id="admin-validate-message-input"
+                                />
+                                <span className="text-[9px] text-slate-400">Este mensaje se incluirá de forma destacada en la factura digital.</span>
+                              </div>
+
+                              {/* Alert for conflicts */}
+                              {(resourceConflicts.boatConflict || resourceConflicts.guideConflict) && (
+                                <div className="p-3 bg-red-50 text-red-800 border border-red-100 rounded-lg text-xs flex gap-1.5 shadow-sm font-semibold">
+                                  <ShieldAlert size={16} className="text-red-600 shrink-0 mt-0.5" />
+                                  <div>
+                                    <span className="font-bold">ADVERTENCIA CRÍTICA DE DUPLICIDAD LOGÍSTICA</span>
+                                    <span className="block font-normal mt-0.5 text-[11px] text-red-700">
+                                      La lancha o el guía ya están asignados a la reserva confirmada <strong className="font-mono">{resourceConflicts.conflictingBookingId}</strong> para esa misma fecha. Para evitar colisiones físicas, por favor cambie la lancha/guía o verifique la agenda.
+                                    </span>
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="flex gap-2 mt-2">
+                                <button
+                                  type="button"
+                                  onClick={handleRejectValidation}
+                                  className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-lg transition-colors"
+                                  id="btn-admin-validate-reject"
+                                >
+                                  Rechazar Pago
+                                </button>
+                                <button
+                                  type="submit"
+                                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition-colors"
+                                  id="btn-admin-validate-approve"
+                                >
+                                  Aprobar y Confirmar Reserva
+                                </button>
+                              </div>
+                            </form>
+                          </div>
+                        ) : (
+                          <div className="text-center py-16 text-slate-400 text-xs bg-slate-50 border rounded-xl border-dashed">
+                            Seleccione una reserva de la izquierda para abrir el auditor financiero de abonos.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {adminSubTab === 'reports' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-6">
+                <div className="pb-4 border-b flex items-center justify-between">
+                  <h4 className="font-bold text-slate-900 text-sm">Reportes Ejecutivos e Inteligencia de Negocio</h4>
+                  <span className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">Datos en Tiempo Real</span>
+                </div>
+
+                {/* Filtro por Periodos y Fechas */}
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                      <Calendar size={14} className="text-emerald-600" />
+                      Filtrar Periodo del Reporte:
+                    </span>
+                    <span className="text-[10px] text-slate-400">Las métricas e histográfico se recalcularán automáticamente</span>
+                  </div>
+                  
+                  <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                    <button
+                      onClick={() => setReportPeriod('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                        reportPeriod === 'all' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Histórico Total
+                    </button>
+                    <button
+                      onClick={() => setReportPeriod('today')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                        reportPeriod === 'today' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
+                      }`}
+                      title="Muestra hoy (o el día activo en simulador: 2026-07-02)"
+                    >
+                      Hoy
+                    </button>
+                    <button
+                      onClick={() => setReportPeriod('week')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                        reportPeriod === 'week' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
+                      }`}
+                      title="Rango: 2026-06-28 al 2026-07-05 (Semana inicial)"
+                    >
+                      Esta Semana
+                    </button>
+                    <button
+                      onClick={() => setReportPeriod('month')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                        reportPeriod === 'month' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
+                      }`}
+                      title="Mes de Junio/Julio 2026"
+                    >
+                      Este Mes
+                    </button>
+                    <button
+                      onClick={() => setReportPeriod('custom')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                        reportPeriod === 'custom' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Rango Personalizado
+                    </button>
+                  </div>
+                  
+                  {reportPeriod === 'custom' && (
+                    <div className="flex items-center gap-2 w-full lg:w-auto bg-white p-2 border rounded-lg shadow-sm">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[9px] text-slate-400 font-bold uppercase">Desde</span>
+                        <input
+                          type="date"
+                          value={reportStartDate}
+                          onChange={(e) => setReportStartDate(e.target.value)}
+                          className="bg-slate-50 border p-1 rounded text-xs text-slate-800 outline-none"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[9px] text-slate-400 font-bold uppercase">Hasta</span>
+                        <input
+                          type="date"
+                          value={reportEndDate}
+                          onChange={(e) => setReportEndDate(e.target.value)}
+                          className="bg-slate-50 border p-1 rounded text-xs text-slate-800 outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Tarjetas de Métricas Recalculadas */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-slate-50 border border-slate-200/60 p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Reservas Activas</span>
+                    <span className="text-xl font-bold text-slate-800 block mt-1">{stats.totalReservations}</span>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/60 p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Abonos Recaudados</span>
+                    <span className="text-xl font-bold text-emerald-600 block mt-1">${stats.totalRevenue.toFixed(2)}</span>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/60 p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider font-semibold text-amber-600">Por Validar</span>
+                    <span className="text-xl font-bold text-amber-600 block mt-1">{stats.pendingValidationCount}</span>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/60 p-4 rounded-xl shadow-sm">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Saldo por Recaudar (Muelle)</span>
+                    <span className="text-xl font-bold text-sky-600 block mt-1">${stats.pendingCollectAmount.toFixed(2)}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                  {/* Left Column - Custom SVG Chart */}
+                  <div className="lg:col-span-7 flex flex-col gap-3">
+                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Histográfico de Reservas por Fecha (Volumen Total)</h5>
+                    <div className="bg-slate-900 text-slate-100 rounded-xl p-5 shadow-md flex flex-col justify-between h-64 border border-slate-800">
+                      {/* Dynamic Bar Chart Graphic */}
+                      <div className="flex-1 flex items-end gap-4 pt-4 px-2 overflow-x-auto min-h-[140px] scrollbar-thin scrollbar-thumb-slate-800">
+                        {Object.keys(stats.salesByDate).length > 0 ? (
+                          Object.keys(stats.salesByDate).sort().map((date, idx) => {
+                            const val = stats.salesByDate[date];
+                            // Scale heights dynamically
+                            const maxVal = Math.max(...(Object.values(stats.salesByDate) as number[]), 1);
+                            const heightPercent = Math.max((val / maxVal) * 85, 8); // maximum 85% height, minimum 8%
+                            return (
+                              <div key={idx} className="flex-1 min-w-[55px] flex flex-col items-center gap-1.5 h-full justify-end">
+                                <div 
+                                  style={{ height: `${heightPercent}%` }}
+                                  className="w-full bg-emerald-500 rounded-t relative group transition-all hover:bg-emerald-400 cursor-pointer"
+                                >
+                                  <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[9px] font-bold bg-slate-950 text-emerald-300 px-1 py-0.5 rounded border border-slate-800 font-mono whitespace-nowrap opacity-100 group-hover:scale-110 transition-transform z-10">
+                                    ${val.toFixed(0)}
+                                  </span>
+                                </div>
+                                <span className="text-[9px] text-slate-400 font-mono mt-1">{date.slice(5)}</span>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-slate-500 text-xs italic">
+                            Sin registros de reservas para este período de consulta.
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-[9px] text-slate-500 text-center pt-3 border-t border-slate-800 mt-2">
+                        Eje X: Fechas de Tour Planificadas | Eje Y: Ventas Totales Netas Generadas en USD
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column - Top Tours */}
+                  <div className="lg:col-span-5 flex flex-col gap-3">
+                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Tours Más Demandados</h5>
+                    <div className="flex flex-col gap-2">
+                      {stats.popularToursList.map((t, idx) => (
+                        <div key={idx} className="bg-slate-50 border p-3 rounded-lg flex items-center justify-between text-xs">
+                          <div>
+                            <span className="font-bold text-slate-800 block">{t.nombre}</span>
+                            <span className="text-slate-400 block mt-0.5">Golfo de Chiriquí</span>
+                          </div>
+                          <span className="px-2.5 py-1 rounded bg-sky-50 text-sky-700 font-mono font-bold">{t.reservas} Reservas</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Additional marketing intelligence snippets */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t pt-5">
+                  <div className="p-4 bg-emerald-50 rounded-xl text-xs text-emerald-950">
+                    <h6 className="font-bold">Día de Mayor Movimiento</h6>
+                    <p className="mt-1">Sábados y Domingos representan el <strong>72% de la demanda física</strong> en el muelle de Boca Chica.</p>
+                  </div>
+                  <div className="p-4 bg-blue-50 rounded-xl text-xs text-blue-950">
+                    <h6 className="font-bold">Tasa de Ocupación Logística</h6>
+                    <p className="mt-1">Ocupación media por lancha: <strong>68% de capacidad máxima</strong>. Se optimizan recursos de gasolina.</p>
+                  </div>
+                  <div className="p-4 bg-slate-50 rounded-xl text-xs text-slate-800">
+                    <h6 className="font-bold">Métodos de Recaudación</h6>
+                    <p className="mt-1">Yappy es el método favorito de pago (62%), seguido de Transferencias ACH (28%) y Efectivo (10%).</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {adminSubTab === 'resources' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
+                <div className="pb-4 border-b">
+                  <h4 className="font-bold text-slate-900 text-sm">Administración Logística de Recursos Marítimos</h4>
+                  <p className="text-xs text-slate-400">Control de lanchas en mantenimiento preventivo para salvaguardar la seguridad y evitar sobreventas.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Lanchas queue with state edit */}
+                  <div className="flex flex-col gap-3">
+                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Flota de Lanchas</h5>
+                    <div className="flex flex-col gap-2">
+                      {boats.map(bt => (
+                        <div key={bt.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs">
+                          <div>
+                            <span className="font-bold text-slate-800 flex items-center gap-1">
+                              <Ship size={14} className="text-slate-400" />
+                              {bt.nombre}
+                            </span>
+                            <span className="text-[10px] text-slate-400 block mt-0.5">Capacidad Max: {bt.capacidadMax} Pasajeros</span>
+                          </div>
+                          <select 
+                            value={bt.estado}
+                            onChange={(e) => {
+                              const newStatus = e.target.value as 'disponible' | 'mantenimiento';
+                              setBoats(prev => prev.map(b => b.id === bt.id ? { ...b, estado: newStatus } : b));
+                            }}
+                            className={`p-1.5 rounded text-xs font-bold border ${
+                              bt.estado === 'disponible' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
+                            }`}
+                            id={`select-boat-status-${bt.id}`}
+                          >
+                            <option value="disponible">Disponible</option>
+                            <option value="mantenimiento">Mantenimiento</option>
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Guides list */}
+                  <div className="flex flex-col gap-3">
+                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Cuerpo de Guías y Capitanes</h5>
+                    <div className="flex flex-col gap-2">
+                      {guides.map(g => (
+                        <div key={g.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-800 flex items-center gap-1">
+                            <User size={14} className="text-slate-400" />
+                            {g.nombre}
+                          </span>
+                          <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-100 text-emerald-800 font-bold uppercase text-[10px]">
+                            {g.estado}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Nuevos Recursos y Paquetes Forms */}
+                <div className="mt-6 border-t pt-6 grid grid-cols-1 lg:grid-cols-3 gap-6 text-slate-800">
+                  {/* Form 1: Lancha */}
+                  <div className="bg-slate-50 border p-4 rounded-xl flex flex-col gap-3">
+                    <div className="flex items-center gap-1.5 pb-2 border-b">
+                      <Ship className="text-emerald-700 font-bold" size={16} />
+                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">Añadir Nueva Lancha</h5>
+                    </div>
+                    <form onSubmit={handleCreateBoat} className="flex flex-col gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nombre de Lancha</label>
+                        <input
+                          type="text"
+                          placeholder="Ej. Sabor Isleño"
+                          value={newBoatName}
+                          onChange={(e) => setNewBoatName(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-boat-name-input"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Capacidad Máxima (Pasajeros)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          value={newBoatCapacity}
+                          onChange={(e) => setNewBoatCapacity(parseInt(e.target.value) || 12)}
+                          className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
+                          id="admin-new-boat-capacity-input"
+                          required
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 mt-1 cursor-pointer"
+                        id="btn-admin-add-boat"
+                      >
+                        <Plus size={13} /> Agregar Lancha
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Form 2: Capitán */}
+                  <div className="bg-slate-50 border p-4 rounded-xl flex flex-col gap-3">
+                    <div className="flex items-center gap-1.5 pb-2 border-b">
+                      <User className="text-emerald-700 font-bold" size={16} />
+                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">Añadir Nuevo Capitán</h5>
+                    </div>
+                    <form onSubmit={handleCreateGuide} className="flex flex-col gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nombre Completo del Capitán</label>
+                        <input
+                          type="text"
+                          placeholder="Ej. Don Ismael"
+                          value={newGuideName}
+                          onChange={(e) => setNewGuideName(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-guide-name-input"
+                          required
+                        />
+                      </div>
+                      <div className="text-[10px] text-slate-400 italic bg-white border p-2 rounded leading-normal mt-1">
+                        Nota: Los capitanes registrados estarán inmediatamente disponibles para ser asignados a las reservas confirmadas por los operadores.
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 mt-1 cursor-pointer"
+                        id="btn-admin-add-guide"
+                      >
+                        <Plus size={13} /> Registrar Capitán
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Form 3: Tour/Paquete */}
+                  <div className="bg-slate-50 border p-4 rounded-xl flex flex-col gap-3">
+                    <div className="flex items-center gap-1.5 pb-2 border-b">
+                      <Package className="text-emerald-700 font-bold" size={16} />
+                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">Añadir Nuevo Paquete Turístico</h5>
+                    </div>
+                    <form onSubmit={handleCreateTour} className="flex flex-col gap-2.5">
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Nombre del Tour (Ej. Tour de Avistamiento)"
+                          value={newTourName}
+                          onChange={(e) => setNewTourName(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-tour-name-input"
+                          required
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Precio Adulto ($)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={newTourAdultPrice}
+                            onChange={(e) => setNewTourAdultPrice(parseFloat(e.target.value) || 0)}
+                            className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
+                            id="admin-new-tour-adult-price"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Precio Niño ($)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={newTourKidPrice}
+                            onChange={(e) => setNewTourKidPrice(parseFloat(e.target.value) || 0)}
+                            className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
+                            id="admin-new-tour-kid-price"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Descripción breve..."
+                          value={newTourDesc}
+                          onChange={(e) => setNewTourDesc(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-tour-desc"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          placeholder="Duración (Ej. 4 Horas)"
+                          value={newTourDuration}
+                          onChange={(e) => setNewTourDuration(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-tour-duration"
+                        />
+                        <input
+                          type="text"
+                          placeholder="URL Imagen (Opcional)"
+                          value={newTourImg}
+                          onChange={(e) => setNewTourImg(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-tour-image"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 mt-1 cursor-pointer"
+                        id="btn-admin-add-tour"
+                      >
+                        <Plus size={13} /> Crear Paquete
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {adminSubTab === 'bookings' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4 border-b">
+                  <h4 className="font-bold text-slate-900 text-sm">Buscador y Agenda de Reservas (Administrador)</h4>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-2.5 top-2.5 text-slate-400" size={15} />
+                    <input 
+                      type="text" 
+                      placeholder="Buscar por código, nombre o cel..."
+                      value={opSearchTerm}
+                      onChange={(e) => setOpSearchTerm(e.target.value)}
+                      className="w-full bg-slate-50 border pl-8 pr-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                      id="admin-search-bookings-input"
+                    />
+                  </div>
+                </div>
+
+                {/* Filtros de Estado */}
+                <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-2">Filtrar por Estado:</span>
+                  {[
+                    { id: 'todas', label: 'Todas las Reservas', color: 'bg-slate-100 text-slate-800' },
+                    { id: 'confirmadas', label: 'Confirmadas 🟢', color: 'bg-emerald-50 text-emerald-800' },
+                    { id: 'rechazadas', label: 'Pagos Rechazados 🔴', color: 'bg-rose-50 text-rose-800' },
+                    { id: 'pendientes_validacion', label: 'Pendiente Validación 🟡', color: 'bg-amber-50 text-amber-800' },
+                    { id: 'pendientes_pago', label: 'Pendiente Pago ⚪', color: 'bg-slate-50 text-slate-600' },
+                    { id: 'canceladas', label: 'Canceladas ✖️', color: 'bg-slate-100 text-slate-500' }
+                  ].map(tab => {
+                    const active = opStatusFilter === tab.id;
+                    const count = tab.id === 'todas' ? bookings.length :
+                                  tab.id === 'confirmadas' ? bookings.filter(b => b.estado === 'confirmada').length :
+                                  tab.id === 'rechazadas' ? bookings.filter(b => !!b.mensajeRechazo).length :
+                                  tab.id === 'pendientes_validacion' ? bookings.filter(b => b.estado === 'pendiente_validacion').length :
+                                  tab.id === 'pendientes_pago' ? bookings.filter(b => b.estado === 'pendiente_pago' && !b.mensajeRechazo).length :
+                                  bookings.filter(b => b.estado === 'cancelada').length;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setOpStatusFilter(tab.id as any)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all border cursor-pointer ${
+                          active 
+                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm font-extrabold' 
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                        id={`admin-filter-status-${tab.id}`}
+                      >
+                        {tab.label} <span className={`ml-1 text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-emerald-700 text-emerald-100' : 'bg-slate-200/60 text-slate-500'}`}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-500 font-bold">
+                        <th className="p-3">Código</th>
+                        <th className="p-3">Cliente / Teléfono</th>
+                        <th className="p-3">Tour / Fecha</th>
+                        <th className="p-3 text-center">Pasajeros</th>
+                        <th className="p-3 text-right">Total</th>
+                        <th className="p-3 text-right">Abonado</th>
+                        <th className="p-3 text-right">Pendiente</th>
+                        <th className="p-3 text-center">Estado</th>
+                        <th className="p-3 text-center">Logística</th>
+                        <th className="p-3 text-center">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {opFilteredBookings.map(b => {
+                        const tour = tours.find(t => t.id === b.tourId);
+                        return (
+                          <tr key={b.id} className="hover:bg-slate-50">
+                            <td className="p-3 font-mono font-bold text-slate-900">{b.id}</td>
+                            <td className="p-3">
+                              <span className="font-bold text-slate-800">{b.nombreCliente}</span>
+                              <div className="text-slate-400 mt-0.5">{b.telefonoCliente}</div>
+                            </td>
+                            <td className="p-3">
+                              <span className="font-bold text-slate-700">{tour?.nombre}</span>
+                              <div className="text-slate-400 mt-0.5">{b.fechaTour} ({b.horaSalida})</div>
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className="font-bold text-slate-800">{b.cantidadAdultos + b.cantidadNinos}</span>
+                              <div className="text-[10px] text-slate-400">({b.cantidadAdultos}A / {b.cantidadNinos}N)</div>
+                            </td>
+                            <td className="p-3 text-right font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</td>
+                            <td className="p-3 text-center">
+                              {b.mensajeRechazo ? (
+                                <div className="flex flex-col gap-0.5 items-center">
+                                  <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
+                                    Pago Rechazado
+                                  </span>
+                                  <span className="text-[9px] text-rose-600 font-medium italic max-w-[130px] truncate block text-center" title={b.mensajeRechazo}>
+                                    "{b.mensajeRechazo}"
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase ${
+                                  b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
+                                  b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
+                                  b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
+                                }`}>{b.estado}</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-center font-semibold text-slate-600">
+                              {b.lanchaId ? (
+                                <div className="flex flex-col items-center gap-0.5">
+                                  <span className="bg-slate-100 text-[10px] px-1.5 py-0.5 rounded text-slate-700 font-bold">⛵ {boats.find(bt => bt.id === b.lanchaId)?.nombre}</span>
+                                  <span className="text-[9px] text-slate-400">👤 {guides.find(g => g.id === b.guiaId)?.nombre}</span>
+                                </div>
+                              ) : (
+                                <span className="text-rose-500 font-bold text-[10px]">Sin lancha</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-center flex items-center justify-center gap-0.5">
+                              <button
+                                onClick={() => setInvoiceBooking(b)}
+                                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
+                                title="Ver Factura"
+                                id={`btn-admin-agenda-invoice-${b.id}`}
+                              >
+                                <FileText size={13} />
+                              </button>
+                              {b.estado !== 'cancelada' && (
+                                <button
+                                  onClick={() => handleCancelBooking(b.id)}
+                                  className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors"
+                                  title="Cancelar Reserva"
+                                  id={`btn-admin-agenda-cancel-${b.id}`}
+                                >
+                                  <Ban size={13} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleDeleteBooking(b.id)}
+                                className="p-2 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
+                                title="Eliminar Reserva"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {adminSubTab === 'new_manual' && (
+              <div className="bg-white border rounded-xl p-6 shadow-sm max-w-4xl mx-auto w-full">
+                <div className="pb-4 border-b mb-4 flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">Registrar Nueva Reserva Manual (Administrador)</h4>
+                    <p className="text-xs text-slate-400">Ingreso de llamada telefónica o WhatsApp. Se asocia a clientes registrados para evitar duplicidad.</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                  {/* Left panel - select customer */}
+                  <div className="md:col-span-5 border-r md:pr-6">
+                    <h5 className="font-bold text-xs text-slate-500 mb-3 uppercase tracking-wider">Asociar Cliente de la Base de Datos</h5>
+                    
+                    <div className="relative mb-3">
+                      <Search className="absolute left-2 top-2.5 text-slate-400" size={14} />
+                      <input 
+                        type="text" 
+                        placeholder="Buscar cliente existente..."
+                        value={manualClientSearch}
+                        onChange={(e) => setManualClientSearch(e.target.value)}
+                        className="w-full bg-slate-50 border pl-7 pr-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                        id="admin-manual-search-client-input"
+                      />
+                    </div>
+
+                    <div className="border rounded-lg max-h-48 overflow-y-auto divide-y text-xs">
+                      {clients
+                        .filter(c => c.nombre.toLowerCase().includes(manualClientSearch.toLowerCase()) || c.telefono.includes(manualClientSearch))
+                        .map(c => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setSelectedExistingClient(c)}
+                            className={`w-full text-left p-2 hover:bg-emerald-50 transition-colors flex flex-col ${
+                              selectedExistingClient?.id === c.id ? 'bg-emerald-50 border-l-4 border-emerald-500' : ''
+                            }`}
+                            id={`btn-admin-select-existing-client-${c.id}`}
+                          >
+                            <span className="font-bold text-slate-800">{c.nombre}</span>
+                            <span className="text-[10px] text-slate-500">{c.telefono} | {c.email || 'Sin correo'}</span>
+                          </button>
+                        ))
+                      }
+                    </div>
+
+                    {selectedExistingClient ? (
+                      <div className="mt-4 p-3 bg-emerald-50 border border-emerald-100 rounded-lg text-xs text-emerald-950">
+                        <strong>Cliente Enlazado:</strong> {selectedExistingClient.nombre}<br/>
+                        <strong>Teléfono:</strong> {selectedExistingClient.telefono}
+                        <button 
+                          onClick={() => setSelectedExistingClient(null)}
+                          className="block text-rose-600 hover:underline mt-1 font-bold text-[10px]"
+                        >
+                          Desasociar cliente
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="mt-4 p-3 bg-amber-50 border border-amber-100 rounded-lg text-xs text-amber-900 leading-normal">
+                        <strong>¿Cliente Nuevo?</strong> Si no encuentras al cliente en la lista, puedes darlo de alta primero en la pestaña <strong>Clientes</strong> o ingresar sus datos rápidos directamente a la derecha.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right panel - Booking information form */}
+                  <div className="md:col-span-7">
+                    <form onSubmit={handleManualBookingSubmit} className="flex flex-col gap-4">
+                      {!selectedExistingClient && (
+                        <div className="p-3 bg-slate-50 border rounded-lg flex flex-col gap-2">
+                          <span className="text-[10px] font-bold uppercase text-slate-400">Datos Rápidos de Cliente Nuevo</span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <input 
+                              type="text" 
+                              placeholder="Nombre" 
+                              value={clientName}
+                              onChange={(e) => setClientName(e.target.value)}
+                              className="bg-white border px-2 py-1.5 rounded text-xs text-slate-800"
+                              id="admin-manual-new-name"
+                              required={!selectedExistingClient}
+                            />
+                            <input 
+                              type="text" 
+                              placeholder="Teléfono" 
+                              value={clientPhone}
+                              onChange={(e) => setClientPhone(e.target.value)}
+                              className="bg-white border px-2 py-1.5 rounded text-xs text-slate-800"
+                              id="admin-manual-new-phone"
+                              required={!selectedExistingClient}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Seleccionar Tour / Excursión</label>
+                          <select 
+                            value={manualTourId} 
+                            onChange={(e) => setManualTourId(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                            id="admin-manual-tour"
+                          >
+                            {tours.map(t => (
+                              <option key={t.id} value={t.id}>{t.nombre}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Fecha Tour</label>
+                          <input 
+                            type="date" 
+                            value={manualDate}
+                            onChange={(e) => setManualDate(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                            id="admin-manual-date"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Hora Salida</label>
+                          <select 
+                            value={manualTime} 
+                            onChange={(e) => setManualTime(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                            id="admin-manual-time"
+                          >
+                            <option value="07:30">07:30</option>
+                            <option value="08:30">08:30</option>
+                            <option value="09:00">09:00</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Adultos</label>
+                          <input 
+                            type="number"
+                            min="1"
+                            value={manualAdults}
+                            onChange={(e) => setManualAdults(parseInt(e.target.value) || 1)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-center text-slate-800"
+                            id="admin-manual-adults"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Niños</label>
+                          <input 
+                            type="number"
+                            min="0"
+                            value={manualKids}
+                            onChange={(e) => setManualKids(parseInt(e.target.value) || 0)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-center text-slate-800"
+                            id="admin-manual-kids"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Método de Pago</label>
+                          <select 
+                            value={manualPaymentMethod}
+                            onChange={(e) => setManualPaymentMethod(e.target.value as any)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                            id="admin-manual-payment"
+                          >
+                            <option value="Efectivo">Efectivo en Muelle</option>
+                            <option value="Yappy">Yappy</option>
+                            <option value="ACH">ACH</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Observaciones</label>
+                          <input 
+                            type="text"
+                            placeholder="Ej. Lleva hielera, comida..."
+                            value={manualNotes}
+                            onChange={(e) => setManualNotes(e.target.value)}
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                            id="admin-manual-notes"
+                          />
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
+                        id="btn-admin-manual-submit"
+                      >
+                        <Plus size={14} />
+                        Crear Reserva en la Base de Datos
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {adminSubTab === 'clients' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                  {/* Left: Quick Form to register/edit client */}
+                  <div className="md:col-span-5 border-r md:pr-6">
+                    <h4 className="font-bold text-slate-900 text-sm mb-4">
+                      {editingClientId ? 'Editar Ficha de Cliente Registrado (Administrador)' : 'Registrar Ficha de Cliente Nuevo'}
+                    </h4>
+                    <form onSubmit={handleCreateClientManual} className="flex flex-col gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Nombre Completo</label>
+                        <input 
+                          type="text" 
+                          placeholder="Patricia Villalaz"
+                          value={newCliName}
+                          onChange={(e) => setNewCliName(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-client-name"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Celular de Contacto</label>
+                        <input 
+                          type="text" 
+                          placeholder="+507 6891-1122"
+                          value={newCliPhone}
+                          onChange={(e) => setNewCliPhone(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-client-phone"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Correo Electrónico (Opcional)</label>
+                        <input 
+                          type="email" 
+                          placeholder="patricia@gmail.com"
+                          value={newCliEmail}
+                          onChange={(e) => setNewCliEmail(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-client-email"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Notas Médicas o Logísticas Históricas</label>
+                        <textarea 
+                          placeholder="Ej. Silla de ruedas, alergias, prefiere lanchas techadas..."
+                          value={newCliNotes}
+                          onChange={(e) => setNewCliNotes(e.target.value)}
+                          className="w-full bg-slate-50 border p-2 rounded text-xs h-16 text-slate-800"
+                          id="admin-new-client-notes"
+                        />
+                      </div>
+
+                      <div className="flex gap-2">
+                        {editingClientId && (
+                          <button 
+                            type="button" 
+                            onClick={() => {
+                              setEditingClientId(null);
+                              setNewCliName('');
+                              setNewCliPhone('');
+                              setNewCliEmail('');
+                              setNewCliNotes('');
+                              showToast('Edición cancelada.', 'info');
+                            }}
+                            className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                        <button 
+                          type="submit" 
+                          className="flex-[2] py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                          id="btn-admin-create-client"
+                        >
+                          <UserPlus size={14} />
+                          {editingClientId ? 'Actualizar Cliente' : 'Guardar Cliente'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  {/* Right: Client List table */}
+                  <div className="md:col-span-7">
+                    <h4 className="font-bold text-slate-900 text-sm mb-4">Directorio de Clientes Centralizado</h4>
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 text-slate-500 font-bold">
+                            <th className="p-2">Nombre</th>
+                            <th className="p-2">Teléfono</th>
+                            <th className="p-2">Correo</th>
+                            <th className="p-2">Fecha Alta</th>
+                            <th className="p-2">Notas</th>
+                            <th className="p-2 text-right">Acción</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50">
+                          {clients.map(c => (
+                            <tr key={c.id} className={`hover:bg-slate-50 transition-colors ${editingClientId === c.id ? 'bg-emerald-50/50' : ''}`}>
+                              <td className="p-2 font-bold text-slate-800">{c.nombre}</td>
+                              <td className="p-2 font-mono">{c.telefono}</td>
+                              <td className="p-2 text-slate-500">{c.email || '-'}</td>
+                              <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
+                              <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
+                              <td className="p-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingClientId(c.id);
+                                    setNewCliName(c.nombre);
+                                    setNewCliPhone(c.telefono);
+                                    setNewCliEmail(c.email || '');
+                                    setNewCliNotes(c.notas || '');
+                                    showToast(`Ficha de ${c.nombre} cargada en formulario.`, 'info');
+                                  }}
+                                  className="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-extrabold text-[10px] rounded transition-all"
+                                >
+                                  Editar
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* INVOICE MODAL (FACTURA DIGITAL DE RESERVA) */}
+        {/* ========================================================================= */}
+        {invoiceBooking && (() => {
+          const tour = tours.find(t => t.id === invoiceBooking.tourId);
+          const isConfirmed = invoiceBooking.estado === 'confirmada';
+          
+          const handleSendWhatsApp = () => {
+            if (!isConfirmed) return;
+            
+            // Set loading delivery state
+            setDeliveryStatus({
+              show: true,
+              channel: 'WhatsApp',
+              recipient: invoiceBooking.telefonoCliente,
+              bookingId: invoiceBooking.id,
+              loading: true
+            });
+            
+            // Generate and download the PDF
+            generateInvoicePDF(invoiceBooking, true);
+            
+            // Simulate short network delay
+            setTimeout(() => {
+              setDeliveryStatus(prev => ({ ...prev, loading: false }));
+              
+              const messageText = `¡Hola ${invoiceBooking.nombreCliente}! Le saludamos de Travel Boca Chica ⛵. Le adjuntamos la factura digital de su reserva en formato PDF.\n\nSu reserva con código *${invoiceBooking.id}* para el tour *${tour?.nombre || 'recorrido'}* el día *${invoiceBooking.fechaTour}* ha sido CONFIRMADA con éxito.\n\n📊 Detalles de Facturación:\n- Costo Total: $${invoiceBooking.costoTotal.toFixed(2)} USD\n- Abono Recibido: $${invoiceBooking.abono.toFixed(2)} USD\n- Saldo Pendiente: $${invoiceBooking.saldoPendiente.toFixed(2)} USD (a pagar el día del tour en muelle).\n\n${invoiceBooking.mensajeConfirmacion ? `💬 Mensaje Adicional: "${invoiceBooking.mensajeConfirmacion}"\n\n` : ''}Hemos descargado la factura digital "Factura_Boca_Chica_FAC-${invoiceBooking.id}.pdf" en su dispositivo. Por favor envíe este archivo adjunto por este chat.\n\n¡Gracias por confiar en nosotros!`;
+              
+              // Open real whatsapp api
+              const cleanPhone = invoiceBooking.telefonoCliente.replace(/\D/g, '');
+              const waUrl = `https://api.whatsapp.com/send?phone=${encodeURIComponent(cleanPhone)}&text=${encodeURIComponent(messageText)}`;
+              window.open(waUrl, '_blank');
+            }, 1200);
+          };
+
+          const handleSendEmail = () => {
+            if (!isConfirmed) return;
+            
+            const emailRecipient = invoiceBooking.emailCliente || 'correo_cliente@ejemplo.com';
+            
+            setDeliveryStatus({
+              show: true,
+              channel: 'Correo',
+              recipient: emailRecipient,
+              bookingId: invoiceBooking.id,
+              loading: true
+            });
+            
+            // Generate and download the PDF
+            generateInvoicePDF(invoiceBooking, true);
+            
+            setTimeout(() => {
+              setDeliveryStatus(prev => ({ ...prev, loading: false }));
+              
+              // Compose and open mailto
+              const subject = `Factura Digital de Reserva FAC-${invoiceBooking.id} - Travel Boca Chica`;
+              const body = `Estimado(a) ${invoiceBooking.nombreCliente},\n\nAdjuntamos la factura digital FAC-${invoiceBooking.id} correspondiente a su reserva para el tour "${tour?.nombre || 'recorrido'}".\n\nDetalles de la Reserva:\n- Código: ${invoiceBooking.id}\n- Fecha: ${invoiceBooking.fechaTour}\n- Costo Total: $${invoiceBooking.costoTotal.toFixed(2)} USD\n- Abono recibido: $${invoiceBooking.abono.toFixed(2)} USD\n- Saldo pendiente a pagar el día del tour: $${invoiceBooking.saldoPendiente.toFixed(2)} USD\n\n¡Le esperamos para disfrutar de una excelente experiencia!\n\nAtentamente,\nTravel Boca Chica, S.A.`;
+              
+              const mailtoUrl = `mailto:${encodeURIComponent(emailRecipient)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+              window.open(mailtoUrl, '_blank');
+            }, 1200);
+          };
+
+          return (
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in" id="invoice-modal-overlay">
+              <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col my-8">
+                {/* Modal Header */}
+                <div className="bg-slate-900 text-white p-4 flex justify-between items-center">
+                  <div className="flex items-center gap-1.5">
+                    <FileText className="text-amber-400" size={18} />
+                    <span className="font-bold text-xs uppercase tracking-wider">Factura de Reserva Digital</span>
+                  </div>
+                  <button 
+                    onClick={() => setInvoiceBooking(null)}
+                    className="p-1 hover:bg-white/10 rounded-full text-slate-300 transition-colors cursor-pointer"
+                    id="btn-close-invoice"
+                  >
+                    <Plus size={18} className="rotate-45" />
+                  </button>
+                </div>
+
+                {/* Printable Invoice Container */}
+                <div className="p-6 flex-1 overflow-y-auto flex flex-col gap-6" id="printable-invoice-content">
+                  {/* Company Info Header */}
+                  <div className="flex justify-between items-start border-b pb-4">
+                    <div>
+                      <h4 className="font-black text-slate-900 text-base tracking-tight">TRAVEL BOCA CHICA, S.A.</h4>
+                      <p className="text-[10px] text-slate-500 uppercase leading-relaxed font-semibold mt-0.5">
+                        Servicios Turísticos de Alta Calidad<br/>
+                        R.U.C. 155622-4-232145 DV 44<br/>
+                        Boca Chica, Chiriquí, República de Panamá<br/>
+                        Soporte: +507 6677-8899
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold bg-slate-100 text-slate-700 uppercase tracking-widest border border-slate-200">PRO-FORMA INVOICE</span>
+                      <h5 className="font-mono font-black text-slate-900 text-sm mt-1.5">FAC-{invoiceBooking.id}</h5>
+                      <p className="text-[9px] text-slate-400 mt-0.5">Emisión: {invoiceBooking.fechaCreacion.split('T')[0]}</p>
+                    </div>
+                  </div>
+
+                  {/* Client Info Block */}
+                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Facturado A:</span>
+                      <strong className="text-slate-800 font-bold block mt-0.5 text-[13px]">{invoiceBooking.nombreCliente}</strong>
+                      <span className="text-[11px] text-slate-500 block mt-0.5">📞 {invoiceBooking.telefonoCliente}</span>
+                    </div>
+                    <div className="text-right flex flex-col justify-between">
+                      <div>
+                        <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Correo Electrónico:</span>
+                        <input
+                          type="email"
+                          placeholder="Ingresar correo electrónico"
+                          value={invoiceBooking.emailCliente || ''}
+                          onChange={(e) => {
+                            const newMail = e.target.value;
+                            setBookings(prev => prev.map(b => b.id === invoiceBooking.id ? { ...b, emailCliente: newMail || undefined } : b));
+                            setInvoiceBooking(prev => prev ? { ...prev, emailCliente: newMail || undefined } : null);
+                          }}
+                          className="text-[11px] text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 w-full font-medium mt-1 outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-right sm:text-left"
+                        />
+                      </div>
+                      <div className="mt-2">
+                        <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">Método de Pago:</span>
+                        <span className="font-bold text-emerald-800 text-[10px] uppercase bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded inline-block mt-0.5">{invoiceBooking.metodoPago}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Invoice Detail Table */}
+                  <div>
+                    <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-2">Detalle de Servicios Contratados</span>
+                    <div className="border rounded-lg overflow-hidden text-xs">
+                      <table className="w-full">
+                        <thead className="bg-slate-100 border-b text-slate-700 font-bold">
+                          <tr>
+                            <th className="p-2 text-left">Concepto</th>
+                            <th className="p-2 text-center">Cant.</th>
+                            <th className="p-2 text-right">Precio Unit.</th>
+                            <th className="p-2 text-right">Importe</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y text-slate-600">
+                          <tr>
+                            <td className="p-2">
+                              <span className="font-bold text-slate-800 block">{tour?.nombre || 'Tour en Boca Chica'}</span>
+                              <span className="text-[10px] text-slate-400 block mt-0.5">📅 Fecha: {invoiceBooking.fechaTour} | ⏰ Hora: {invoiceBooking.horaSalida}</span>
+                            </td>
+                            <td className="p-2 text-center">-</td>
+                            <td className="p-2 text-right">-</td>
+                            <td className="p-2 text-right font-medium">-</td>
+                          </tr>
+                          {invoiceBooking.cantidadAdultos > 0 && (
+                            <tr>
+                              <td className="p-2 pl-4 text-slate-500 font-medium">↳ Pasajes de Adulto</td>
+                              <td className="p-2 text-center font-semibold">{invoiceBooking.cantidadAdultos}</td>
+                              <td className="p-2 text-right font-mono">${(tour?.precioAdulto || 35).toFixed(2)}</td>
+                              <td className="p-2 text-right font-mono font-bold text-slate-700">${(invoiceBooking.cantidadAdultos * (tour?.precioAdulto || 35)).toFixed(2)}</td>
+                            </tr>
+                          )}
+                          {invoiceBooking.cantidadNinos > 0 && (
+                            <tr>
+                              <td className="p-2 pl-4 text-slate-500 font-medium">↳ Pasajes de Niño</td>
+                              <td className="p-2 text-center font-semibold">{invoiceBooking.cantidadNinos}</td>
+                              <td className="p-2 text-right font-mono">${(tour?.precioNino || 15).toFixed(2)}</td>
+                              <td className="p-2 text-right font-mono font-bold text-slate-700">${(invoiceBooking.cantidadNinos * (tour?.precioNino || 15)).toFixed(2)}</td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Financial Summary & Status Seal */}
+                  <div className="relative border-t pt-4 grid grid-cols-2 gap-4">
+                    {/* Seal Watermark based on confirmation */}
+                    <div className="absolute top-1/2 left-1/4 -translate-y-1/2 -translate-x-1/2 rotate-12 opacity-15 pointer-events-none select-none">
+                      {isConfirmed ? (
+                        <div className="border-4 border-emerald-600 text-emerald-600 rounded-lg p-2 font-black text-center text-sm tracking-widest uppercase">
+                          VALIDADO<br/>CONFIRMADO
+                        </div>
+                      ) : (
+                        <div className="border-4 border-amber-500 text-amber-500 rounded-lg p-2 font-black text-center text-xs tracking-widest uppercase">
+                          PENDIENTE<br/>DE ABONO
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Logistics assignments */}
+                    <div className="text-[10px] text-slate-500 leading-normal">
+                      <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">Asignación Logística Autorizada:</span>
+                      {isConfirmed && invoiceBooking.lanchaId ? (
+                        <div className="bg-slate-50 p-2 rounded border border-slate-200 flex flex-col gap-1 font-semibold text-slate-700">
+                          <div>⛵ Lancha: <span className="text-slate-900 font-bold">{boats.find(b => b.id === invoiceBooking.lanchaId)?.nombre}</span></div>
+                          <div>👤 Capitán / Guía: <span className="text-slate-900 font-bold">{guides.find(g => g.id === invoiceBooking.guiaId)?.nombre}</span></div>
+                        </div>
+                      ) : (
+                        <div className="italic text-slate-400 mt-1 bg-amber-50/50 p-2 rounded border border-dashed border-amber-100 text-slate-500">
+                          Pendiente de asignación oficial de lancha y capitán tras confirmarse abono.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Financial Summary */}
+                    <div className="flex flex-col gap-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-400 font-medium">Subtotal Neto:</span>
+                        <span className="font-mono text-slate-600">${invoiceBooking.costoTotal.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between border-b pb-1.5">
+                        <span className="text-slate-400 font-medium">Impuestos (7% ITBMS):</span>
+                        <span className="font-mono text-slate-500">Incluido / Exento</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <strong className="text-slate-800 font-bold">COSTO TOTAL:</strong>
+                        <strong className="font-mono text-slate-900 font-bold">${invoiceBooking.costoTotal.toFixed(2)}</strong>
+                      </div>
+                      <div className="flex justify-between text-emerald-700">
+                        <strong className="font-bold">Monto Abonado:</strong>
+                        <strong className="font-mono font-black">${invoiceBooking.abono.toFixed(2)}</strong>
+                      </div>
+                      <div className="flex justify-between text-rose-600 bg-rose-50 p-1.5 rounded border border-rose-100 font-bold text-[11px] mt-1">
+                        <span>SALDO DEUDOR:</span>
+                        <span className="font-mono">${invoiceBooking.saldoPendiente.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Confirmation Message Display (if present) */}
+                  {invoiceBooking.mensajeConfirmacion && (
+                    <div className="bg-emerald-50 border border-emerald-100 p-3 rounded-xl text-xs flex gap-1.5 items-start">
+                      <Sparkles size={16} className="text-emerald-600 shrink-0 mt-0.5 animate-pulse" />
+                      <div>
+                        <span className="font-bold text-emerald-800 block">Mensaje de Validación de Administración:</span>
+                        <p className="text-emerald-700 italic mt-0.5 leading-normal">"{invoiceBooking.mensajeConfirmacion}"</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Delivery & Action Buttons (Footer) */}
+                <div className="bg-slate-50 p-4 border-t flex flex-col gap-3">
+                  {/* Delivery permissions condition check */}
+                  {isConfirmed ? (
+                    <div>
+                      <span className="block text-[9.5px] font-black text-slate-400 uppercase tracking-widest mb-1.5 text-center">ENVIAR COMPROBANTE AL CLIENTE</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={handleSendWhatsApp}
+                          className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          id="btn-invoice-send-whatsapp"
+                        >
+                          <Phone size={13} />
+                          <span>Enviar a WhatsApp</span>
+                        </button>
+                        <button
+                          onClick={handleSendEmail}
+                          className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          id="btn-invoice-send-email"
+                        >
+                          <Inbox size={13} />
+                          <span>Enviar por Correo</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-slate-100 rounded-xl text-slate-500 text-[10.5px] leading-relaxed flex gap-1.5 border border-slate-200">
+                      <AlertCircle size={15} className="text-slate-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-slate-600 block">Opciones de Envío Desactivadas</span>
+                        El envío de facturas y confirmaciones vía WhatsApp o Correo está <strong className="text-slate-700">bloqueado</strong> hasta que la administración verifique y valide formalmente el comprobante de pago.
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => generateInvoicePDF(invoiceBooking, true)}
+                      className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                      id="btn-invoice-print"
+                    >
+                      <FileText size={13} />
+                      <span>Imprimir / PDF</span>
+                    </button>
+                    <button
+                      onClick={() => setInvoiceBooking(null)}
+                      className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                      id="btn-invoice-close-bottom"
+                    >
+                      Cerrar Factura
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ========================================================================= */}
+        {/* DELIVERY PROGRESS/STATUS ALERT COMPONENT */}
+        {/* ========================================================================= */}
+        {deliveryStatus.show && (
+          <div className="fixed bottom-4 right-4 bg-slate-900 text-white border border-slate-800 rounded-xl p-4 shadow-2xl z-[60] max-w-sm w-full animate-slide-up flex gap-3 items-start">
+            {deliveryStatus.loading ? (
+              <div className="w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin shrink-0 mt-0.5"></div>
+            ) : (
+              <CheckCircle2 size={20} className="text-emerald-400 shrink-0 mt-0.5" />
+            )}
+            <div className="flex-1">
+              <h6 className="font-bold text-xs text-slate-200">
+                {deliveryStatus.loading 
+                  ? `Preparando envío por ${deliveryStatus.channel}...` 
+                  : `¡Factura enviada con éxito!`}
+              </h6>
+              <p className="text-[10px] text-slate-400 mt-0.5 leading-normal">
+                {deliveryStatus.loading 
+                  ? `Se está empaquetando el recibo FAC-${deliveryStatus.bookingId} para enviarse a: ${deliveryStatus.recipient}.`
+                  : `El comprobante formal FAC-${deliveryStatus.bookingId} ha sido despachado por el canal de ${deliveryStatus.channel} al destinatario: ${deliveryStatus.recipient}.`}
+              </p>
+              {!deliveryStatus.loading && (
+                <button
+                  onClick={() => setDeliveryStatus(prev => ({ ...prev, show: false }))}
+                  className="mt-2 text-[9px] font-bold text-amber-400 hover:underline cursor-pointer"
+                >
+                  Entendido / Cerrar Notificación
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* CUSTOM CONFIRMATION DIALOG (IFRAME-PROOF) */}
+        {/* ========================================================================= */}
+        {confirmDialog.show && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-fade-in animate-duration-150" id="custom-confirm-overlay">
+            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-sm w-full overflow-hidden p-5 flex flex-col gap-4 animate-scale-in">
+              <div className="flex gap-3 items-start">
+                <div className="w-10 h-10 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+                  <AlertCircle className="text-amber-600" size={20} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm">{confirmDialog.title}</h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-normal">{confirmDialog.message}</p>
+                </div>
+              </div>
+              <div className="flex gap-2 justify-end mt-2">
+                <button
+                  onClick={() => confirmDialog.onCancel ? confirmDialog.onCancel() : setConfirmDialog(prev => ({ ...prev, show: false }))}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                  id="btn-confirm-cancel"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={confirmDialog.onConfirm}
+                  className="px-4 py-2 bg-slate-950 hover:bg-slate-800 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                  id="btn-confirm-accept"
+                >
+                  Aceptar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* CUSTOM TOAST NOTIFICATION (IFRAME-PROOF) */}
+        {/* ========================================================================= */}
+        {toast.show && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[110] max-w-md w-full px-4 animate-slide-down" id="custom-toast-container">
+            <div className={`p-4 rounded-xl shadow-2xl border flex gap-3 items-start ${
+              toast.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
+              toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' :
+              toast.type === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-800' :
+              'bg-blue-50 border-blue-200 text-blue-800'
+            }`}>
+              {toast.type === 'success' && <CheckCircle2 className="text-emerald-600 shrink-0 mt-0.5" size={18} />}
+              {toast.type === 'error' && <AlertCircle className="text-rose-600 shrink-0 mt-0.5" size={18} />}
+              {toast.type === 'warning' && <AlertCircle className="text-amber-600 shrink-0 mt-0.5" size={18} />}
+              {toast.type === 'info' && <AlertCircle className="text-blue-600 shrink-0 mt-0.5" size={18} />}
+              <div className="flex-1">
+                <p className="text-xs font-bold leading-normal">{toast.message}</p>
+              </div>
+              <button 
+                onClick={() => setToast(prev => ({ ...prev, show: false }))}
+                className="text-slate-400 hover:text-slate-600 font-bold text-xs cursor-pointer px-1"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
