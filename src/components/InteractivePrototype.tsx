@@ -2500,14 +2500,40 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   </div>
                 </div>
 
-                <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-5 text-left flex flex-col gap-3">
-                  <h5 className="font-bold text-slate-950 text-sm">Instrucciones para Asegurar su Reserva</h5>
+                <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-5 text-left flex flex-col gap-4 shadow-sm">
+                  <div className="flex items-center gap-2 pb-1 border-b border-slate-200">
+                    <DollarSign className="text-emerald-600 shrink-0" size={18} />
+                    <h5 className="font-bold text-slate-950 text-sm">Instrucciones para Asegurar su Reserva</h5>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="bg-white border border-slate-200 p-3 rounded-lg">
+                      <span className="text-[10px] text-slate-400 block font-semibold uppercase tracking-wider">Costo Total del Tour</span>
+                      <span className="text-base font-black text-slate-800 font-mono">${justCreatedBooking.costoTotal.toFixed(2)}</span>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
+                      <span className="text-[10px] text-emerald-600 block font-semibold uppercase tracking-wider">Abono Mínimo Requerido (50%)</span>
+                      <span className="text-base font-black text-emerald-700 font-mono">${(justCreatedBooking.costoTotal * 0.50).toFixed(2)}</span>
+                    </div>
+                  </div>
+
                   <p className="text-xs text-slate-600 leading-relaxed">
                     Para que el administrador valide su cupo y autorice el zarpe, debe realizar el abono del 50% (<span className="font-mono font-bold">${(justCreatedBooking.costoTotal * 0.50).toFixed(2)}</span>) utilizando el método seleccionado:
                   </p>
                   
                   <div className="p-3 bg-white border border-slate-200 rounded-lg font-mono text-xs whitespace-pre-line text-slate-700">
                     {PAYMENT_METHODS[justCreatedBooking.metodoPago].detalles}
+                  </div>
+
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-900 flex gap-2">
+                    <AlertCircle className="text-blue-600 shrink-0 mt-0.5" size={16} />
+                    <div>
+                      <span className="font-bold block">💡 NOTA DE DESCRIPCIÓN REQUERIDA:</span>
+                      En la descripción o comentario al realizar su Yappy o transferencia, por favor escriba exactamente:
+                      <div className="mt-1.5 p-2 bg-blue-100 border border-blue-200 font-bold font-mono text-xs rounded text-blue-950 inline-block">
+                        Abono de {justCreatedBooking.nombreCliente}
+                      </div>
+                    </div>
                   </div>
                   
                   <p className="text-xs text-slate-500 italic">
@@ -2553,19 +2579,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                     </div>
                   </div>
 
-                  <div className="flex justify-between items-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMockFileName('captura_yappy_pago_8819.png');
-                        setCustomFileUrl('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80');
-                        setCustomFileType('image/png');
-                      }}
-                      className="text-xs text-sky-600 hover:underline font-bold"
-                    >
-                      ⚡ Cargar Comprobante Demo
-                    </button>
-
+                  <div className="flex justify-end items-center">
                     {mockFileName && (
                       <button
                         type="button"
@@ -2775,10 +2789,23 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           </div>
                         )}
 
-                        <div className="text-xs text-amber-900 leading-normal flex items-start gap-1.5">
-                          <AlertCircle size={15} className="text-amber-500 shrink-0 mt-0.5" />
-                          <div>
-                            <span className="font-bold">Acción Requerida:</span> Por favor suba su comprobante de transferencia bancaria de <span className="font-mono font-bold">${(trackedBooking.costoTotal * 0.5).toFixed(2)}</span> para que podamos autorizar su espacio.
+                        <div className="text-xs text-amber-900 leading-normal flex flex-col gap-2">
+                          <div className="flex items-start gap-1.5">
+                            <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-bold">Acción Requerida:</span> Por favor, realice el abono del 50% (<span className="font-mono font-bold">${(trackedBooking.costoTotal * 0.50).toFixed(2)}</span>) utilizando su método de pago elegido.
+                            </div>
+                          </div>
+
+                          <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-[11px] text-blue-900 flex gap-2">
+                            <AlertCircle className="text-blue-600 shrink-0 mt-0.5" size={14} />
+                            <div>
+                              <span className="font-bold block">💡 NOTA DE DESCRIPCIÓN REQUERIDA:</span>
+                              En la descripción o comentario al pagar, escriba exactamente:
+                              <div className="mt-1 p-1 bg-blue-100 border border-blue-200 font-bold font-mono text-[11px] rounded text-blue-950 inline-block">
+                                Abono de {trackedBooking.nombreCliente}
+                              </div>
+                            </div>
                           </div>
                         </div>
 
@@ -2816,19 +2843,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           </div>
                         </div>
 
-                        <div className="flex justify-between items-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMockFileName('captura_ach_pago.png');
-                              setCustomFileUrl('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80');
-                              setCustomFileType('image/png');
-                            }}
-                            className="text-[10px] text-sky-600 hover:underline font-bold"
-                          >
-                            ⚡ Cargar Comprobante Demo
-                          </button>
-                          
+                        <div className="flex justify-end items-center">
                           {mockFileName && (
                             <button
                               type="button"
