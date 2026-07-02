@@ -12,9 +12,18 @@ export default function App() {
           <div className="flex items-center justify-between h-16 sm:h-20">
             {/* Logo and Brand */}
             <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-gradient-to-tr from-sky-500 to-indigo-600 text-white rounded-xl shadow-md">
-                <Anchor size={24} className="animate-pulse" />
-              </div>
+              {import.meta.env.VITE_LOGO_URL ? (
+                <img 
+                  src={import.meta.env.VITE_LOGO_URL} 
+                  alt="Travel Boca Chica Logo" 
+                  className="h-10 sm:h-12 w-auto rounded-lg object-contain" 
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="p-2.5 bg-gradient-to-tr from-sky-500 to-indigo-600 text-white rounded-xl shadow-md">
+                  <Anchor size={24} className="animate-pulse" />
+                </div>
+              )}
               <div>
                 <h1 className="font-display font-black text-xl sm:text-2xl text-slate-900 tracking-tight leading-none flex items-center gap-2">
                   Travel Boca Chica
@@ -30,10 +39,6 @@ export default function App() {
 
             {/* Live Indicators */}
             <div className="hidden lg:flex items-center gap-2.5 text-[11px] font-bold">
-              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-100 shadow-sm">
-                <Check size={13} />
-                Estado del Puerto: Abierto ⛵
-              </span>
               <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-50 text-sky-800 border border-sky-100 shadow-sm">
                 <ShieldCheck size={13} />
                 Pagos Seguros vía Yappy / ACH

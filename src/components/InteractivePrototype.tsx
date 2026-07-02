@@ -6,12 +6,13 @@ import {
 import { 
   INITIAL_TOURS, INITIAL_LANCHAS, INITIAL_GUIAS, INITIAL_BOOKINGS, MOCK_CLIENTS, PAYMENT_METHODS
 } from '../data/toursData';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { 
   Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
   Clock, AlertCircle, Sparkles, User, ShieldAlert,
   Search, Plus, Upload, Eye, RefreshCw, BarChart3,
   LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
-  Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban
+  Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2
 } from 'lucide-react';
 
 export default function InteractivePrototype() {
@@ -128,6 +129,160 @@ export default function InteractivePrototype() {
     localStorage.setItem('tbc_tours', JSON.stringify(tours));
   }, [tours]);
 
+  // Sync and Auto-Seed to Supabase if configured
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const syncAndSeed = async () => {
+      try {
+        // 1. Sync & Seed TOURS
+        const { data: dbTours, error: toursErr } = await supabase.from('tours').select('*');
+        if (!toursErr) {
+          if (!dbTours || dbTours.length === 0) {
+            // Seed tours table
+            const seedPayload = INITIAL_TOURS.map(t => ({
+              id: t.id,
+              nombre: t.nombre,
+              descripcion: t.descripcion,
+              duracion: t.duracion,
+              precio_adulto: t.precioAdulto,
+              precio_nino: t.precioNino,
+              capacidad_maxima: t.capacidadMax,
+              imagen: t.imagen
+            }));
+            await supabase.from('tours').insert(seedPayload);
+          } else {
+            const mappedTours: Tour[] = dbTours.map((t: any) => ({
+              id: t.id,
+              nombre: t.nombre,
+              descripcion: t.descripcion || '',
+              duracion: t.duracion || 'Día entero',
+              precioAdulto: Number(t.precio_adulto ?? 35),
+              precioNino: Number(t.precio_nino ?? 15),
+              capacidadMax: Number(t.capacidad_maxima ?? 12),
+              imagen: t.imagen || ''
+            }));
+            setTours(mappedTours);
+          }
+        }
+
+        // 2. Sync & Seed BOATS
+        const { data: dbBoats, error: boatsErr } = await supabase.from('boats').select('*');
+        if (!boatsErr) {
+          if (!dbBoats || dbBoats.length === 0) {
+            const seedPayload = INITIAL_LANCHAS.map(l => ({
+              id: l.id,
+              nombre: l.nombre,
+              capacidad: l.capacidadMax,
+              estado: l.estado === 'disponible' ? 'disponible' : 'en_mantenimiento'
+            }));
+            await supabase.from('boats').insert(seedPayload);
+          } else {
+            const mappedBoats: Lancha[] = dbBoats.map((b: any) => ({
+              id: b.id,
+              nombre: b.nombre,
+              capacidadMax: Number(b.capacidad ?? 12),
+              estado: b.estado === 'disponible' ? 'disponible' : 'mantenimiento'
+            }));
+            setBoats(mappedBoats);
+          }
+        }
+
+        // 3. Sync & Seed GUIDES
+        const { data: dbGuides, error: guidesErr } = await supabase.from('guides').select('*');
+        if (!guidesErr) {
+          if (!dbGuides || dbGuides.length === 0) {
+            const seedPayload = INITIAL_GUIAS.map(g => ({
+              id: g.id,
+              nombre: g.nombre,
+              estado: g.estado === 'disponible' ? 'activo' : 'inactivo'
+            }));
+            await supabase.from('guides').insert(seedPayload);
+          } else {
+            const mappedGuides: Guia[] = dbGuides.map((g: any) => ({
+              id: g.id,
+              nombre: g.nombre,
+              estado: g.estado === 'activo' || g.estado === 'disponible' ? 'disponible' : 'ocupado'
+            }));
+            setGuides(mappedGuides);
+          }
+        }
+
+        // 4. Sync & Seed CLIENTS
+        const { data: dbClients, error: clientsErr } = await supabase.from('clients').select('*');
+        if (!clientsErr) {
+          if (!dbClients || dbClients.length === 0) {
+            const seedPayload = MOCK_CLIENTS.map(c => ({
+              nombre: c.nombre,
+              telefono: c.telefono,
+              email: c.email || `${c.nombre.toLowerCase().replace(/\s+/g, '')}@gmail.com`
+            }));
+            await supabase.from('clients').insert(seedPayload);
+          } else {
+            const mappedClients: Client[] = dbClients.map((c: any) => ({
+              id: c.id,
+              nombre: c.nombre,
+              telefono: c.telefono,
+              email: c.email || undefined,
+              fechaRegistro: c.created_at ? new Date(c.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+              registradoPor: 'operador'
+            }));
+            setClients(mappedClients);
+          }
+        }
+
+        // 5. Sync BOOKINGS
+        const { data: dbBookings, error: bookingsErr } = await supabase.from('bookings').select('*');
+        if (!bookingsErr && dbBookings && dbBookings.length > 0) {
+          const mappedBookings: Booking[] = dbBookings.map((b: any) => ({
+            id: b.id,
+            clienteId: b.client_id || undefined,
+            nombreCliente: b.nombre_cliente,
+            telefonoCliente: b.telefono_cliente,
+            emailCliente: b.email_cliente || undefined,
+            tourId: b.tour_id,
+            fechaTour: b.fecha_tour,
+            horaSalida: b.hora_salida,
+            cantidadAdultos: Number(b.cantidad_adultos ?? 1),
+            cantidadNinos: Number(b.cantidad_ninos ?? 0),
+            costoTotal: Number(b.costo_total ?? 0),
+            abono: Number(b.abono ?? 0),
+            saldoPendiente: Number(b.saldo_pendiente ?? 0),
+            estado: b.estado as any,
+            metodoPago: b.metodo_pago as any || 'Yappy',
+            comprobanteUrl: b.comprobante_url || undefined,
+            comprobanteName: b.comprobante_nombre || undefined,
+            lanchaId: b.lancha_id || undefined,
+            guiaId: b.guia_id || undefined,
+            mensajeRechazo: b.mensaje_rechazo || undefined,
+            fechaCreacion: b.created_at || new Date().toISOString(),
+            historialCambios: []
+          }));
+          setBookings(mappedBookings);
+        }
+      } catch (err) {
+        console.error('Error sincronizando o sembrando datos en Supabase:', err);
+      }
+    };
+
+    syncAndSeed();
+
+    // Subscribe to Realtime Updates
+    const subscription = supabase
+      .channel('realtime_bookings_channel')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => {
+        syncAndSeed();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => {
+        syncAndSeed();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(subscription);
+    };
+  }, []);
+
   // Restores simulation to default seed data
   const handleResetSimulation = () => {
     showConfirm(
@@ -183,7 +338,7 @@ export default function InteractivePrototype() {
   }, [numAdults, numKids, selectedTour]);
 
   // Handle Client Booking creation
-  const handleClientBookingSubmit = (e: React.FormEvent) => {
+  const handleClientBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clientName.trim() || !clientPhone.trim()) {
       showToast('Nombre y Teléfono son campos requeridos.', 'error');
@@ -224,6 +379,64 @@ export default function InteractivePrototype() {
       ]
     };
 
+    // Persist to Supabase if configured
+    if (isSupabaseConfigured && supabase) {
+      try {
+        let dbClientId = null;
+        const { data: existingCli } = await supabase
+          .from('clients')
+          .select('id')
+          .eq('telefono', clientPhone)
+          .maybeSingle();
+
+        if (existingCli) {
+          dbClientId = existingCli.id;
+        } else {
+          const { data: newCli, error: cliErr } = await supabase
+            .from('clients')
+            .insert({
+              nombre: clientName,
+              telefono: clientPhone,
+              email: clientEmail || `${clientName.toLowerCase().replace(/\s+/g, '')}@gmail.com`
+            })
+            .select('id')
+            .single();
+          if (!cliErr && newCli) dbClientId = newCli.id;
+        }
+
+        const { error: bkErr } = await supabase
+          .from('bookings')
+          .insert({
+            id: uniqueId,
+            client_id: dbClientId,
+            nombre_cliente: clientName,
+            telefono_cliente: clientPhone,
+            email_cliente: clientEmail || null,
+            tour_id: selectedTourId,
+            fecha_tour: selectedDate,
+            hora_salida: selectedTime,
+            cantidad_adultos: numAdults,
+            cantidad_ninos: numKids,
+            costo_total: costCalculations.total,
+            abono: 0,
+            saldo_pendiente: costCalculations.total,
+            estado: 'pendiente_pago',
+            metodo_pago: clientPaymentMethod,
+            comprobante_url: null,
+            comprobante_nombre: null,
+            lancha_id: null,
+            guia_id: null,
+            mensaje_rechazo: null
+          });
+
+        if (bkErr) throw bkErr;
+      } catch (err: any) {
+        console.error('Error insertando reserva en Supabase:', err);
+        showToast('Error de conexión con la base de datos de Supabase.', 'error');
+        return;
+      }
+    }
+
     // Add to simulation database
     setBookings(prev => [newBooking, ...prev]);
 
@@ -258,12 +471,34 @@ export default function InteractivePrototype() {
   const [customFileUrl, setCustomFileUrl] = useState('');
   const [customFileType, setCustomFileType] = useState('');
 
-  const handleUploadReceipt = (bookingId: string, customUrl?: string, customName?: string, customType?: string) => {
+  const handleUploadReceipt = async (bookingId: string, customUrl?: string, customName?: string, customType?: string) => {
     const fileNameToUse = customName || mockFileName || 'comprobante_yappy.png';
     const urlToUse = customUrl || 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&q=80';
     const typeToUse = customType || (fileNameToUse.endsWith('.pdf') ? 'application/pdf' : 'image/png');
 
     setUploadProgress(true);
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('bookings')
+          .update({
+            estado: 'pendiente_validacion',
+            comprobante_url: urlToUse,
+            comprobante_nombre: fileNameToUse,
+            mensaje_rechazo: null
+          })
+          .eq('id', bookingId);
+
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error subiendo comprobante a Supabase:', err);
+        showToast('Error de conexión al subir comprobante a Supabase.', 'error');
+        setUploadProgress(false);
+        return;
+      }
+    }
+
     setTimeout(() => {
       setUploadProgress(false);
       setBookings(prev => {
@@ -294,11 +529,11 @@ export default function InteractivePrototype() {
         return updated;
       });
 
-        setMockFileName('');
-        setCustomFileUrl('');
-        setCustomFileType('');
-        showToast('¡Comprobante de pago cargado con éxito! Su reserva ha sido enviada para la validación del administrador.', 'success');
-      }, 1200);
+      setMockFileName('');
+      setCustomFileUrl('');
+      setCustomFileType('');
+      showToast('¡Comprobante de pago cargado con éxito! Su reserva ha sido enviada para la validación del administrador.', 'success');
+    }, 1200);
   };
 
   const handleSearchBooking = (e: React.FormEvent) => {
@@ -322,7 +557,20 @@ export default function InteractivePrototype() {
     showConfirm(
       'Confirmar Eliminación',
       `¿Está seguro de que desea eliminar permanentemente la reserva ${bookingId}? Esta acción no se puede deshacer.`,
-      () => {
+      async () => {
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase
+              .from('bookings')
+              .delete()
+              .eq('id', bookingId);
+            if (error) throw error;
+          } catch (err) {
+            console.error('Error eliminando reserva de Supabase:', err);
+            showToast('Error de conexión al eliminar la reserva.', 'error');
+            return;
+          }
+        }
         setBookings(prev => prev.filter(b => b.id !== bookingId));
         showToast(`La reserva ${bookingId} ha sido eliminada con éxito.`, 'success');
         if (trackedBooking?.id === bookingId) {
@@ -336,7 +584,20 @@ export default function InteractivePrototype() {
     showConfirm(
       'Confirmar Cancelación',
       `¿Está seguro de que desea cancelar la reserva ${bookingId}? El estado cambiará a "Cancelada".`,
-      () => {
+      async () => {
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase
+              .from('bookings')
+              .update({ estado: 'cancelada' })
+              .eq('id', bookingId);
+            if (error) throw error;
+          } catch (err) {
+            console.error('Error cancelando reserva en Supabase:', err);
+            showToast('Error de conexión al cancelar la reserva.', 'error');
+            return;
+          }
+        }
         setBookings(prev => prev.map(b => {
           if (b.id === bookingId) {
             const history = b.historialCambios || [];
@@ -394,6 +655,7 @@ export default function InteractivePrototype() {
   const [newTourDesc, setNewTourDesc] = useState('');
   const [newTourImg, setNewTourImg] = useState('');
   const [newTourDuration, setNewTourDuration] = useState('Todo el día');
+  const [editingTourId, setEditingTourId] = useState<string | null>(null);
 
   const opFilteredBookings = useMemo(() => {
     let list = bookings;
@@ -516,32 +778,136 @@ export default function InteractivePrototype() {
     setNewGuideName('');
   };
 
-  // Handle new tour package creation
-  const handleCreateTour = (e: React.FormEvent) => {
+  // Handle new tour package creation or updating
+  const handleCreateTour = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTourName.trim()) {
       showToast('El nombre del paquete es requerido.', 'error');
       return;
     }
     const imgUrl = newTourImg.trim() || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80';
-    const newT = {
-      id: 'tour-' + Date.now(),
-      nombre: newTourName,
-      precioAdulto: newTourAdultPrice,
-      precioNino: newTourKidPrice,
-      descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
-      imagen: imgUrl,
-      duracion: newTourDuration || 'Todo el día'
-    };
-    setTours(prev => [...prev, newT]);
-    showToast(`Nuevo paquete "${newTourName}" creado con éxito.`, 'success');
-    // Clear
+
+    if (editingTourId) {
+      // UPDATE MODE
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { error } = await supabase
+            .from('tours')
+            .update({
+              nombre: newTourName,
+              precio_adulto: newTourAdultPrice,
+              precio_nino: newTourKidPrice,
+              descripcion: newTourDesc,
+              imagen: imgUrl,
+              duracion: newTourDuration,
+              capacidad_maxima: 12
+            })
+            .eq('id', editingTourId);
+          if (error) throw error;
+        } catch (err) {
+          console.error('Error actualizando tour en Supabase:', err);
+          showToast('Error al actualizar la publicación en Supabase.', 'error');
+          return;
+        }
+      }
+
+      setTours(prev => prev.map(t => {
+        if (t.id === editingTourId) {
+          return {
+            ...t,
+            nombre: newTourName,
+            precioAdulto: newTourAdultPrice,
+            precioNino: newTourKidPrice,
+            descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
+            imagen: imgUrl,
+            duracion: newTourDuration || 'Todo el día'
+          };
+        }
+        return t;
+      }));
+
+      showToast(`Paquete "${newTourName}" actualizado con éxito.`, 'success');
+      setEditingTourId(null);
+    } else {
+      // CREATE MODE
+      const targetId = 'tour-' + Date.now();
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { error } = await supabase
+            .from('tours')
+            .insert({
+              id: targetId,
+              nombre: newTourName,
+              precio_adulto: newTourAdultPrice,
+              precio_nino: newTourKidPrice,
+              descripcion: newTourDesc,
+              imagen: imgUrl,
+              duracion: newTourDuration,
+              capacidad_maxima: 12
+            });
+          if (error) throw error;
+        } catch (err) {
+          console.error('Error insertando tour en Supabase:', err);
+          showToast('Error al guardar la nueva publicación en Supabase.', 'error');
+          return;
+        }
+      }
+
+      const newT = {
+        id: targetId,
+        nombre: newTourName,
+        precioAdulto: newTourAdultPrice,
+        precioNino: newTourKidPrice,
+        descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
+        imagen: imgUrl,
+        duracion: newTourDuration || 'Todo el día'
+      };
+      setTours(prev => [...prev, newT]);
+      showToast(`Nuevo paquete "${newTourName}" creado con éxito.`, 'success');
+    }
+
+    // Clear form
     setNewTourName('');
     setNewTourAdultPrice(35);
     setNewTourKidPrice(15);
     setNewTourDesc('');
     setNewTourImg('');
     setNewTourDuration('Todo el día');
+  };
+
+  // Handle tour package deletion
+  const handleDeleteTour = (tourId: string) => {
+    showConfirm(
+      'Eliminar Paquete Turístico (Publicación)',
+      `¿Está seguro de que desea eliminar permanentemente este paquete turístico? Esta acción no se puede deshacer y afectará a los clientes.`,
+      async () => {
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase
+              .from('tours')
+              .delete()
+              .eq('id', tourId);
+            if (error) throw error;
+          } catch (err) {
+            console.error('Error eliminando tour de Supabase:', err);
+            showToast('Error de conexión al eliminar la publicación en Supabase.', 'error');
+            return;
+          }
+        }
+        setTours(prev => prev.filter(t => t.id !== tourId));
+        showToast('La publicación ha sido eliminada con éxito.', 'success');
+        if (editingTourId === tourId) {
+          setEditingTourId(null);
+          // Clear
+          setNewTourName('');
+          setNewTourAdultPrice(35);
+          setNewTourKidPrice(15);
+          setNewTourDesc('');
+          setNewTourImg('');
+          setNewTourDuration('Todo el día');
+        }
+      }
+    );
   };
 
   // Handle manual booking creation by operator
@@ -850,7 +1216,7 @@ export default function InteractivePrototype() {
   }, [selectedValidationBooking, valBoatId, valGuideId, bookings]);
 
   // Handle validating and confirming booking
-  const handleConfirmValidation = (e: React.FormEvent) => {
+  const handleConfirmValidation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedValidationBooking) return;
     if (!valBoatId || !valGuideId) {
@@ -865,6 +1231,28 @@ export default function InteractivePrototype() {
 
     const timestamp = new Date().toISOString();
     const isTotalPaid = valAbono >= selectedValidationBooking.costoTotal;
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('bookings')
+          .update({
+            estado: 'confirmada',
+            abono: valAbono,
+            saldo_pendiente: Math.max(0, selectedValidationBooking.costoTotal - valAbono),
+            lancha_id: valBoatId,
+            guia_id: valGuideId,
+            mensaje_confirmacion: valMessage || null
+          })
+          .eq('id', selectedValidationBooking.id);
+
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error confirmando validacion en Supabase:', err);
+        showToast('Error de conexión al guardar los datos de validación.', 'error');
+        return;
+      }
+    }
 
     setBookings(prev => prev.map(b => {
       if (b.id === selectedValidationBooking.id) {
@@ -899,8 +1287,27 @@ export default function InteractivePrototype() {
     showConfirm(
       'Rechazar Comprobante de Pago',
       '¿Está seguro de que desea rechazar este comprobante? La reserva volverá a estar pendiente de pago y se notificará al cliente.',
-      () => {
+      async () => {
         const timestamp = new Date().toISOString();
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase
+              .from('bookings')
+              .update({
+                estado: 'pendiente_pago',
+                comprobante_url: null,
+                comprobante_nombre: null,
+                mensaje_rechazo: valMessage || 'El comprobante cargado contiene inconsistencias o no es legible. Por favor verifique los datos y vuelva a subirlo.'
+              })
+              .eq('id', selectedValidationBooking.id);
+
+            if (error) throw error;
+          } catch (err) {
+            console.error('Error rechazando validacion en Supabase:', err);
+            showToast('Error de conexión al guardar los datos de rechazo.', 'error');
+            return;
+          }
+        }
         setBookings(prev => prev.map(b => {
           if (b.id === selectedValidationBooking.id) {
             return {
@@ -1095,19 +1502,51 @@ export default function InteractivePrototype() {
                   </div>
                 )}
 
-                <form onSubmit={(e) => {
+                <form onSubmit={async (e) => {
                   e.preventDefault();
                   setLoginError('');
-                  if (loginEmail === 'carlos@travelbocachica.com' && loginPassword === 'carlos123') {
-                    setPersona('operador');
-                    setOperatorSubTab('dashboard');
-                    setShowLoginPortal(false);
-                  } else if (loginEmail === 'admin@travelbocachica.com' && loginPassword === 'admin123') {
-                    setPersona('administrador');
-                    setAdminSubTab('dashboard');
-                    setShowLoginPortal(false);
+
+                  if (isSupabaseConfigured && supabase) {
+                    try {
+                      const { data, error } = await supabase.auth.signInWithPassword({
+                        email: loginEmail,
+                        password: loginPassword
+                      });
+
+                      if (error) {
+                        setLoginError(`Error de inicio de sesión: ${error.message}`);
+                        return;
+                      }
+
+                      if (data.user) {
+                        const emailLower = loginEmail.toLowerCase();
+                        if (emailLower.includes('admin') || data.user.user_metadata?.role === 'administrador') {
+                          setPersona('administrador');
+                          setAdminSubTab('dashboard');
+                        } else {
+                          setPersona('operador');
+                          setOperatorSubTab('dashboard');
+                        }
+                        setShowLoginPortal(false);
+                        showToast('Sesión iniciada correctamente mediante Supabase Auth.', 'success');
+                      }
+                    } catch (err: any) {
+                      console.error('Error in Supabase auth:', err);
+                      setLoginError('Ocurrió un error inesperado al autenticar con Supabase.');
+                    }
                   } else {
-                    setLoginError('Credenciales inválidas. Por favor verifique el correo y contraseña.');
+                    // Fallback to secure simulated credentials if Supabase is not configured
+                    if (loginEmail === 'carlos@travelbocachica.com' && loginPassword === 'carlos123') {
+                      setPersona('operador');
+                      setOperatorSubTab('dashboard');
+                      setShowLoginPortal(false);
+                    } else if (loginEmail === 'admin@travelbocachica.com' && loginPassword === 'admin123') {
+                      setPersona('administrador');
+                      setAdminSubTab('dashboard');
+                      setShowLoginPortal(false);
+                    } else {
+                      setLoginError('Credenciales inválidas. Por favor verifique el correo y contraseña.');
+                    }
                   }
                 }} className="flex flex-col gap-4">
                   <div>
@@ -1140,40 +1579,6 @@ export default function InteractivePrototype() {
                     <Unlock size={14} />
                     Iniciar Sesión
                   </button>
-
-                  <div className="border-t border-slate-100 pt-4 mt-2">
-                    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 text-center">
-                      Acceso de Prueba Rápido (Consola)
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLoginEmail('carlos@travelbocachica.com');
-                          setLoginPassword('carlos123');
-                          setPersona('operador');
-                          setOperatorSubTab('dashboard');
-                          setShowLoginPortal(false);
-                        }}
-                        className="p-2 border border-slate-200 rounded-lg bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-800 transition-colors text-center text-[11px] font-bold"
-                      >
-                        🧑‍💼 Operador Carlos
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLoginEmail('admin@travelbocachica.com');
-                          setLoginPassword('admin123');
-                          setPersona('administrador');
-                          setAdminSubTab('dashboard');
-                          setShowLoginPortal(false);
-                        }}
-                        className="p-2 border border-slate-200 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 transition-colors text-center text-[11px] font-bold"
-                      >
-                        🛡️ Administrador
-                      </button>
-                    </div>
-                  </div>
 
                   <button
                     type="button"
@@ -3137,11 +3542,11 @@ export default function InteractivePrototype() {
                   <p className="text-xs text-slate-400">Control de lanchas en mantenimiento preventivo para salvaguardar la seguridad y evitar sobreventas.</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Lanchas queue with state edit */}
                   <div className="flex flex-col gap-3">
                     <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Flota de Lanchas</h5>
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-1">
                       {boats.map(bt => (
                         <div key={bt.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs">
                           <div>
@@ -3173,7 +3578,7 @@ export default function InteractivePrototype() {
                   {/* Guides list */}
                   <div className="flex flex-col gap-3">
                     <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Cuerpo de Guías y Capitanes</h5>
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-1">
                       {guides.map(g => (
                         <div key={g.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs">
                           <span className="font-bold text-slate-800 flex items-center gap-1">
@@ -3183,6 +3588,58 @@ export default function InteractivePrototype() {
                           <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-100 text-emerald-800 font-bold uppercase text-[10px]">
                             {g.estado}
                           </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Tours/Publicaciones list */}
+                  <div className="flex flex-col gap-3">
+                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Publicaciones de Tours</h5>
+                    <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-1">
+                      {tours.map(t => (
+                        <div key={t.id} className="p-3 bg-slate-50 border rounded-lg flex flex-col gap-1.5 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1 min-w-0">
+                              <span className="font-bold text-slate-800 flex items-center gap-1 truncate" title={t.nombre}>
+                                <Package size={14} className="text-emerald-600 shrink-0" />
+                                {t.nombre}
+                              </span>
+                              <span className="text-[10px] text-slate-400 block mt-0.5">
+                                {t.duracion} • ${t.precioAdulto} Ad. • ${t.precioNino} Niñ.
+                              </span>
+                            </div>
+                            <div className="flex gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTourId(t.id);
+                                  setNewTourName(t.nombre);
+                                  setNewTourAdultPrice(t.precioAdulto);
+                                  setNewTourKidPrice(t.precioNino);
+                                  setNewTourDesc(t.descripcion || '');
+                                  setNewTourImg(t.imagen || '');
+                                  setNewTourDuration(t.duracion || 'Todo el día');
+                                  // Scroll slightly or just let them edit
+                                  showToast(`Editando publicación "${t.nombre}". Modifique los campos abajo.`, 'info');
+                                }}
+                                className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors"
+                                title="Editar Publicación"
+                                id={`btn-edit-tour-${t.id}`}
+                              >
+                                <Edit2 size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTour(t.id)}
+                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                                title="Eliminar Publicación"
+                                id={`btn-delete-tour-${t.id}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -3266,10 +3723,12 @@ export default function InteractivePrototype() {
                   </div>
 
                   {/* Form 3: Tour/Paquete */}
-                  <div className="bg-slate-50 border p-4 rounded-xl flex flex-col gap-3">
+                  <div className={`border p-4 rounded-xl flex flex-col gap-3 transition-colors ${editingTourId ? 'bg-amber-50/50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
                     <div className="flex items-center gap-1.5 pb-2 border-b">
-                      <Package className="text-emerald-700 font-bold" size={16} />
-                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">Añadir Nuevo Paquete Turístico</h5>
+                      <Package className={editingTourId ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'} size={16} />
+                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">
+                        {editingTourId ? 'Editar Paquete Turístico' : 'Añadir Nuevo Paquete Turístico'}
+                      </h5>
                     </div>
                     <form onSubmit={handleCreateTour} className="flex flex-col gap-2.5">
                       <div>
@@ -3278,7 +3737,7 @@ export default function InteractivePrototype() {
                           placeholder="Nombre del Tour (Ej. Tour de Avistamiento)"
                           value={newTourName}
                           onChange={(e) => setNewTourName(e.target.value)}
-                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-medium"
                           id="admin-new-tour-name-input"
                           required
                         />
@@ -3337,13 +3796,42 @@ export default function InteractivePrototype() {
                           id="admin-new-tour-image"
                         />
                       </div>
-                      <button
-                        type="submit"
-                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 mt-1 cursor-pointer"
-                        id="btn-admin-add-tour"
-                      >
-                        <Plus size={13} /> Crear Paquete
-                      </button>
+                      <div className="flex gap-2 mt-1">
+                        {editingTourId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTourId(null);
+                              setNewTourName('');
+                              setNewTourAdultPrice(35);
+                              setNewTourKidPrice(15);
+                              setNewTourDesc('');
+                              setNewTourImg('');
+                              setNewTourDuration('Todo el día');
+                            }}
+                            className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded transition-colors text-center cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                        <button
+                          type="submit"
+                          className={`py-2 px-4 font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 cursor-pointer flex-1 ${
+                            editingTourId 
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white' 
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                          id="btn-admin-add-tour"
+                        >
+                          {editingTourId ? (
+                            <>Guardar Cambios</>
+                          ) : (
+                            <>
+                              <Plus size={13} /> Crear Paquete
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </form>
                   </div>
                 </div>
