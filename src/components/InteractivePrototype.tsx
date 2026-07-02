@@ -2924,6 +2924,8 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 <button
                   onClick={() => {
                     setPersona('cliente_invitado');
+                    setLoginEmail('');
+                    setLoginPassword('');
                     showToast('Sesión de Operador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
                   }}
                   className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
@@ -3616,6 +3618,8 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 <button
                   onClick={() => {
                     setPersona('cliente_invitado');
+                    setLoginEmail('');
+                    setLoginPassword('');
                     showToast('Sesión de Administrador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
                   }}
                   className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
