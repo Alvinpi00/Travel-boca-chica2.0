@@ -5,5 +5,4 @@ coverage/
 .DS_Store
 *.log
 .env*
-.env.example*
-DOCUMENTATION_RUP_OPENUP.md*
+DOCUMENTATION_RUP_OPENUP.md
