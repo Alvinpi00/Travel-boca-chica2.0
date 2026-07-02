@@ -1730,23 +1730,6 @@ export default function InteractivePrototype() {
   return (
     <div className="flex flex-col gap-6" id="interactive-prototype-section">
       
-      {offlineQueueCount > 0 && (
-        <div className="bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between shadow-md animate-fade-in text-xs sm:text-sm font-semibold gap-3 border border-amber-400/20">
-          <div className="flex items-center gap-2.5">
-            <div className="animate-pulse bg-white/20 p-1.5 rounded-full text-white shrink-0">
-              <WifiOff size={16} />
-            </div>
-            <span>Tienes <strong>{offlineQueueCount}</strong> {offlineQueueCount === 1 ? 'cambio pendiente' : 'cambios pendientes'} por sincronizar. Trabajando en modo Offline con persistencia local.</span>
-          </div>
-          <button 
-            onClick={triggerQueueSync}
-            className="bg-white text-amber-700 hover:bg-amber-50 font-bold px-3 py-1.5 rounded-lg text-xs transition-all shrink-0 active:scale-95 shadow-sm"
-          >
-            Sincronizar Ahora
-          </button>
-        </div>
-      )}
-
       {/* DIAGNOSTIC AND CONFIGURATION MODAL */}
       {false && (
         <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in" id="diagnostic-modal">
