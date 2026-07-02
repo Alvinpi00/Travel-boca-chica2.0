@@ -1110,10 +1110,9 @@ export default function InteractivePrototype() {
             })
             .eq('id', editingTourId);
           if (error) throw error;
-        } catch (err) {
+        } catch (err: any) {
           console.error('Error actualizando tour:', err);
-          showToast('Error al actualizar la publicación.', 'error');
-          return;
+          showToast(`Actualizado localmente. Supabase reportó: ${err?.message || 'Error de red o RLS'}`, 'info');
         }
       }
 
@@ -1152,10 +1151,9 @@ export default function InteractivePrototype() {
               capacidad_maxima: 12
             });
           if (error) throw error;
-        } catch (err) {
+        } catch (err: any) {
           console.error('Error insertando tour:', err);
-          showToast('Error al guardar la nueva publicación.', 'error');
-          return;
+          showToast(`Creado localmente. Supabase reportó: ${err?.message || 'Error de red o RLS'}`, 'info');
         }
       }
 
