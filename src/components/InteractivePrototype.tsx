@@ -13,7 +13,7 @@ import {
   Search, Plus, Upload, Eye, RefreshCw, BarChart3,
   LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
   Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
-  Database, Copy, X, Server, HelpCircle, Check, WifiOff
+  Database, Copy, X, Server, HelpCircle, Check, WifiOff, ChevronDown
 } from 'lucide-react';
 
 export default function InteractivePrototype() {
@@ -2041,7 +2041,33 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 <span className="w-2.5 h-2.5 rounded-full bg-sky-600 animate-pulse"></span>
                 <span className="text-sm font-bold text-slate-900">Catálogo de Excursiones en Línea</span>
               </div>
-              <div className="flex flex-row items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap snap-x justify-start sm:justify-end">
+              {/* Mobile Navigation Dropdown */}
+              <div className="w-full sm:hidden relative">
+                <select
+                  value={showLoginPortal ? 'login' : clientSubTab}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === 'login') {
+                      setShowLoginPortal(true);
+                    } else {
+                      setShowLoginPortal(false);
+                      setClientSubTab(value as any);
+                    }
+                  }}
+                  className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500 appearance-none"
+                >
+                  <option value="catalog">⛵ Tours Disponibles</option>
+                  <option value="booking_form">📝 Reservar en Línea</option>
+                  <option value="track">🔍 Consultar Reserva</option>
+                  <option value="login">🔐 Acceso de Personal</option>
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-500">
+                  <ChevronDown size={14} />
+                </div>
+              </div>
+
+              {/* Desktop Navigation Tabs */}
+              <div className="hidden sm:flex flex-row items-center gap-1.5 w-auto justify-end">
                 <button
                   onClick={() => {
                     setClientSubTab('catalog');
@@ -2079,7 +2105,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   Consultar Reserva
                 </button>
                 
-                <div className="h-5 w-px bg-slate-200 hidden sm:block mx-1"></div>
+                <div className="h-5 w-px bg-slate-200 mx-1"></div>
                 
                 <button
                   onClick={() => {
@@ -2880,10 +2906,42 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   <span className="text-[10px] text-amber-200 block">Bienvenido, Carlos Méndez</span>
                 </div>
               </div>
-              <div className="flex flex-row items-center gap-1 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap snap-x justify-start">
+              {/* Mobile Navigation Dropdown */}
+              <div className="w-full sm:hidden relative">
+                <select
+                  value={operatorSubTab}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === 'logout') {
+                      setPersona('cliente_invitado');
+                      setLoginEmail('');
+                      setLoginPassword('');
+                      showToast('Sesión de Operador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                    } else {
+                      if (value === 'new_manual') {
+                        setSelectedExistingClient(null);
+                      }
+                      setOperatorSubTab(value as any);
+                    }
+                  }}
+                  className="w-full bg-slate-800 border border-slate-700 text-amber-400 font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400 appearance-none"
+                >
+                  <option value="dashboard">📊 Resumen Diario</option>
+                  <option value="bookings">📅 Agenda de Reservas</option>
+                  <option value="new_manual">➕ Nueva Reserva (Llamada/WA)</option>
+                  <option value="clients">👥 Directorio Clientes</option>
+                  <option value="logout">🚪 Cerrar Sesión</option>
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-amber-400">
+                  <ChevronDown size={14} />
+                </div>
+              </div>
+
+              {/* Desktop Navigation Tabs */}
+              <div className="hidden sm:flex flex-row items-center gap-1 w-auto">
                 <button
                   onClick={() => setOperatorSubTab('dashboard')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     operatorSubTab === 'dashboard' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="op-subtab-dashboard"
@@ -2892,7 +2950,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setOperatorSubTab('bookings')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     operatorSubTab === 'bookings' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="op-subtab-bookings"
@@ -2904,7 +2962,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                     setSelectedExistingClient(null);
                     setOperatorSubTab('new_manual');
                   }}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     operatorSubTab === 'new_manual' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="op-subtab-new"
@@ -2913,14 +2971,14 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setOperatorSubTab('clients')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     operatorSubTab === 'clients' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="op-subtab-clients"
                 >
                   Directorio Clientes
                 </button>
-                <div className="w-[1px] h-6 bg-white/20 self-center hidden sm:block mx-1"></div>
+                <div className="w-[1px] h-6 bg-white/20 self-center mx-1"></div>
                 <button
                   onClick={() => {
                     setPersona('cliente_invitado');
@@ -2928,7 +2986,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                     setLoginPassword('');
                     showToast('Sesión de Operador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
                   }}
-                  className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
                   id="op-subtab-logout"
                   title="Salir al Portal Público"
                 >
@@ -3550,10 +3608,42 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   <span className="text-[10px] text-emerald-200 block">Bienvenido, Administrador Principal</span>
                 </div>
               </div>
-              <div className="flex flex-row items-center gap-1 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap snap-x justify-start">
+              {/* Mobile Navigation Dropdown */}
+              <div className="w-full sm:hidden relative">
+                <select
+                  value={adminSubTab}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === 'logout') {
+                      setPersona('cliente_invitado');
+                      setLoginEmail('');
+                      setLoginPassword('');
+                      showToast('Sesión de Administrador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                    } else {
+                      setAdminSubTab(value as any);
+                    }
+                  }}
+                  className="w-full bg-emerald-900 border border-emerald-800 text-emerald-300 font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 appearance-none"
+                >
+                  <option value="dashboard">📈 Resumen Ejecutivo</option>
+                  <option value="validation">💰 Validación Pagos ({bookings.filter(b => b.estado === 'pendiente_validacion').length})</option>
+                  <option value="bookings">📅 Agenda Global</option>
+                  <option value="new_manual">➕ Nueva Reserva</option>
+                  <option value="clients">👥 Clientes</option>
+                  <option value="reports">📊 Reportes e Ingresos</option>
+                  <option value="resources">⛵ Recursos y Lanchas</option>
+                  <option value="logout">🚪 Cerrar Sesión</option>
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-emerald-300">
+                  <ChevronDown size={14} />
+                </div>
+              </div>
+
+              {/* Desktop Navigation Tabs */}
+              <div className="hidden sm:flex flex-row items-center gap-1 w-auto">
                 <button
                   onClick={() => setAdminSubTab('dashboard')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'dashboard' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-dashboard"
@@ -3562,7 +3652,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setAdminSubTab('validation')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'validation' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-val"
@@ -3571,7 +3661,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setAdminSubTab('bookings')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'bookings' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-bookings"
@@ -3580,7 +3670,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setAdminSubTab('new_manual')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'new_manual' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-new-manual"
@@ -3589,7 +3679,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setAdminSubTab('clients')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'clients' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-clients"
@@ -3598,7 +3688,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setAdminSubTab('reports')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'reports' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-reports"
@@ -3607,14 +3697,14 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </button>
                 <button
                   onClick={() => setAdminSubTab('resources')}
-                  className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     adminSubTab === 'resources' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                   }`}
                   id="admin-subtab-resources"
                 >
                   Recursos y Lanchas
                 </button>
-                <div className="w-[1px] h-6 bg-white/20 self-center hidden sm:block mx-1"></div>
+                <div className="w-[1px] h-6 bg-white/20 self-center mx-1"></div>
                 <button
                   onClick={() => {
                     setPersona('cliente_invitado');
@@ -3622,7 +3712,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                     setLoginPassword('');
                     showToast('Sesión de Administrador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
                   }}
-                  className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
                   id="admin-subtab-logout"
                   title="Salir al Portal Público"
                 >
