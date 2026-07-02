@@ -13,7 +13,7 @@ import {
   Search, Plus, Upload, Eye, RefreshCw, BarChart3,
   LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
   Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
-  Database, Copy, X, Server, HelpCircle, Check
+  Database, Copy, X, Server, HelpCircle, Check, WifiOff
 } from 'lucide-react';
 
 export default function InteractivePrototype() {
@@ -56,6 +56,99 @@ export default function InteractivePrototype() {
   const [clientSubTab, setClientSubTab] = useState<'catalog' | 'booking_form' | 'track' | 'success'>('catalog');
   const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
   const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'resources' | 'reports'>('dashboard');
+
+  // --- OFFLINE SYNC QUEUE STATE AND LOGIC ---
+  const [offlineQueueCount, setOfflineQueueCount] = useState<number>(0);
+
+  const queueOfflineSync = (
+    table: string,
+    action: 'insert' | 'update' | 'delete',
+    payload: any,
+    eq?: { column: string; value: any }
+  ) => {
+    const queueItem = {
+      id: 'sync-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      table,
+      action,
+      payload,
+      eq,
+      timestamp: Date.now()
+    };
+    const currentQueue = JSON.parse(localStorage.getItem('tbc_offline_queue') || '[]');
+    currentQueue.push(queueItem);
+    localStorage.setItem('tbc_offline_queue', JSON.stringify(currentQueue));
+    setOfflineQueueCount(currentQueue.length);
+  };
+
+  const triggerQueueSync = async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    const currentQueue = JSON.parse(localStorage.getItem('tbc_offline_queue') || '[]');
+    if (currentQueue.length === 0) return;
+
+    const remaining: any[] = [];
+    let hasFailed = false;
+
+    for (const item of currentQueue) {
+      if (hasFailed) {
+        remaining.push(item);
+        continue;
+      }
+
+      try {
+        let query: any = supabase.from(item.table);
+        if (item.action === 'insert') {
+          const { error } = await query.insert(item.payload);
+          if (error) throw error;
+        } else if (item.action === 'update') {
+          let q = query.update(item.payload);
+          if (item.eq) {
+            q = q.eq(item.eq.column, item.eq.value);
+          }
+          const { error } = await q;
+          if (error) throw error;
+        } else if (item.action === 'delete') {
+          let q = query.delete();
+          if (item.eq) {
+            q = q.eq(item.eq.column, item.eq.value);
+          }
+          const { error } = await q;
+          if (error) throw error;
+        }
+      } catch (err: any) {
+        console.warn(`Sync failed for item ${item.id} on table ${item.table}:`, err);
+        hasFailed = true;
+        remaining.push(item);
+      }
+    }
+
+    localStorage.setItem('tbc_offline_queue', JSON.stringify(remaining));
+    setOfflineQueueCount(remaining.length);
+
+    if (remaining.length === 0 && currentQueue.length > 0) {
+      showToast('¡Se han sincronizado todos los cambios locales pendientes con el servidor!', 'success');
+    }
+  };
+
+  useEffect(() => {
+    const q = JSON.parse(localStorage.getItem('tbc_offline_queue') || '[]');
+    setOfflineQueueCount(q.length);
+
+    const handleOnline = () => {
+      triggerQueueSync();
+    };
+
+    window.addEventListener('online', handleOnline);
+    const interval = setInterval(() => {
+      if (navigator.onLine) {
+        triggerQueueSync();
+      }
+    }, 10000); // Intenta sincronizar cada 10 segundos si hay internet
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      clearInterval(interval);
+    };
+  }, []);
 
   // Report period filtering states
   const [reportPeriod, setReportPeriod] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
@@ -448,8 +541,8 @@ export default function InteractivePrototype() {
 
         if (bkErr) throw bkErr;
       } catch (err: any) {
-        console.error('Error insertando reserva en Supabase:', err);
-        showToast('Error de conexión con la base de datos de Supabase.', 'error');
+        console.error('Error insertando reserva en el servidor:', err);
+        showToast('Error de conexión con el servidor. Por favor, intente de nuevo.', 'error');
         return;
       }
     }
@@ -509,8 +602,8 @@ export default function InteractivePrototype() {
 
         if (error) throw error;
       } catch (err) {
-        console.error('Error subiendo comprobante a Supabase:', err);
-        showToast('Error de conexión al subir comprobante a Supabase.', 'error');
+        console.error('Error subiendo comprobante al servidor:', err);
+        showToast('Error de conexión al subir el comprobante. Por favor, intente de nuevo.', 'error');
         setUploadProgress(false);
         return;
       }
@@ -798,14 +891,18 @@ export default function InteractivePrototype() {
         });
         if (error) throw error;
       } catch (err) {
-        console.error('Error insertando lancha en Supabase:', err);
-        showToast('Error al registrar lancha en la base de datos de Supabase.', 'error');
-        return;
+        console.error('Error insertando lancha:', err);
+        queueOfflineSync('boats', 'insert', {
+          id: newB.id,
+          nombre: newB.nombre,
+          capacidad: newB.capacidadMax,
+          estado: 'disponible'
+        });
       }
     }
 
     setBoats(prev => [...prev, newB]);
-    showToast(`Lancha "${newBoatName}" agregada con éxito a la flota.`, 'success');
+    showToast(`Lancha "${newBoatName}" agregada con éxito (guardada localmente).`, 'success');
     setNewBoatName('');
     setNewBoatCapacity(12);
   };
@@ -832,14 +929,17 @@ export default function InteractivePrototype() {
         });
         if (error) throw error;
       } catch (err) {
-        console.error('Error insertando guía en Supabase:', err);
-        showToast('Error al registrar capitán en la base de datos de Supabase.', 'error');
-        return;
+        console.error('Error insertando guía:', err);
+        queueOfflineSync('guides', 'insert', {
+          id: newG.id,
+          nombre: newG.nombre,
+          estado: 'activo'
+        });
       }
     }
 
     setGuides(prev => [...prev, newG]);
-    showToast(`Capitán / Guía "${newGuideName}" registrado con éxito.`, 'success');
+    showToast(`Capitán / Guía "${newGuideName}" registrado con éxito (guardado localmente).`, 'success');
     setNewGuideName('');
   };
 
@@ -853,9 +953,8 @@ export default function InteractivePrototype() {
           .eq('id', boatId);
         if (error) throw error;
       } catch (err) {
-        console.error('Error actualizando estado de lancha en Supabase:', err);
-        showToast('Error al actualizar el estado en Supabase.', 'error');
-        return;
+        console.error('Error actualizando estado de lancha:', err);
+        queueOfflineSync('boats', 'update', { estado: newStatus === 'disponible' ? 'disponible' : 'en_mantenimiento' }, { column: 'id', value: boatId });
       }
     }
     setBoats(prev => prev.map(b => b.id === boatId ? { ...b, estado: newStatus } : b));
@@ -880,9 +979,11 @@ export default function InteractivePrototype() {
           .eq('id', boatId);
         if (error) throw error;
       } catch (err) {
-        console.error('Error editando lancha en Supabase:', err);
-        showToast('Error al guardar cambios de lancha en Supabase.', 'error');
-        return;
+        console.error('Error editando lancha:', err);
+        queueOfflineSync('boats', 'update', {
+          nombre: editingBoatName,
+          capacidad: editingBoatCapacity
+        }, { column: 'id', value: boatId });
       }
     }
 
@@ -901,9 +1002,8 @@ export default function InteractivePrototype() {
           .eq('id', boatId);
         if (error) throw error;
       } catch (err) {
-        console.error('Error eliminando lancha de Supabase:', err);
-        showToast('Error al eliminar lancha de Supabase.', 'error');
-        return;
+        console.error('Error eliminando lancha:', err);
+        queueOfflineSync('boats', 'delete', null, { column: 'id', value: boatId });
       }
     }
     setBoats(prev => prev.filter(b => b.id !== boatId));
@@ -920,9 +1020,8 @@ export default function InteractivePrototype() {
           .eq('id', guideId);
         if (error) throw error;
       } catch (err) {
-        console.error('Error actualizando estado del guía en Supabase:', err);
-        showToast('Error al actualizar estado del capitán en Supabase.', 'error');
-        return;
+        console.error('Error actualizando estado del guía:', err);
+        queueOfflineSync('guides', 'update', { estado: newStatus === 'disponible' ? 'activo' : 'inactivo' }, { column: 'id', value: guideId });
       }
     }
     setGuides(prev => prev.map(g => g.id === guideId ? { ...g, estado: newStatus } : g));
@@ -946,9 +1045,10 @@ export default function InteractivePrototype() {
           .eq('id', guideId);
         if (error) throw error;
       } catch (err) {
-        console.error('Error editando capitán en Supabase:', err);
-        showToast('Error al guardar cambios de capitán en Supabase.', 'error');
-        return;
+        console.error('Error editando capitán:', err);
+        queueOfflineSync('guides', 'update', {
+          nombre: editingGuideName
+        }, { column: 'id', value: guideId });
       }
     }
 
@@ -967,9 +1067,8 @@ export default function InteractivePrototype() {
           .eq('id', guideId);
         if (error) throw error;
       } catch (err) {
-        console.error('Error eliminando capitán de Supabase:', err);
-        showToast('Error al eliminar capitán de Supabase.', 'error');
-        return;
+        console.error('Error eliminando capitán:', err);
+        queueOfflineSync('guides', 'delete', null, { column: 'id', value: guideId });
       }
     }
     setGuides(prev => prev.filter(g => g.id !== guideId));
@@ -1003,8 +1102,8 @@ export default function InteractivePrototype() {
             .eq('id', editingTourId);
           if (error) throw error;
         } catch (err) {
-          console.error('Error actualizando tour en Supabase:', err);
-          showToast('Error al actualizar la publicación en Supabase.', 'error');
+          console.error('Error actualizando tour:', err);
+          showToast('Error al actualizar la publicación.', 'error');
           return;
         }
       }
@@ -1045,8 +1144,8 @@ export default function InteractivePrototype() {
             });
           if (error) throw error;
         } catch (err) {
-          console.error('Error insertando tour en Supabase:', err);
-          showToast('Error al guardar la nueva publicación en Supabase.', 'error');
+          console.error('Error insertando tour:', err);
+          showToast('Error al guardar la nueva publicación.', 'error');
           return;
         }
       }
@@ -1087,8 +1186,8 @@ export default function InteractivePrototype() {
               .eq('id', tourId);
             if (error) throw error;
           } catch (err) {
-            console.error('Error eliminando tour de Supabase:', err);
-            showToast('Error de conexión al eliminar la publicación en Supabase.', 'error');
+            console.error('Error eliminando tour:', err);
+            showToast('Error de conexión al eliminar la publicación.', 'error');
             return;
           }
         }
@@ -1613,54 +1712,25 @@ export default function InteractivePrototype() {
   return (
     <div className="flex flex-col gap-6" id="interactive-prototype-section">
       
-      {/* SUPABASE CONNECTION STATUS BAR */}
-      <div 
-        onClick={() => setShowDiagnosticModal(true)}
-        className="flex flex-col sm:flex-row items-center justify-between px-4 py-3 bg-white border border-slate-200/85 rounded-xl shadow-sm hover:border-sky-300 hover:shadow-md transition-all cursor-pointer gap-3"
-        id="supabase-status-bar"
-      >
-        <div className="flex items-center gap-3">
-          <div className={`p-2 rounded-lg ${
-            supabaseConnStatus === 'connected' ? 'bg-emerald-50 text-emerald-600' :
-            supabaseConnStatus === 'checking' ? 'bg-amber-50 text-amber-600' :
-            supabaseConnStatus === 'error' ? 'bg-rose-50 text-rose-600' :
-            'bg-slate-50 text-slate-500'
-          }`}>
-            <Database size={18} className={supabaseConnStatus === 'checking' ? 'animate-spin' : ''} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-xs text-slate-800">Canal de Sincronización Supabase</span>
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                supabaseConnStatus === 'connected' ? 'bg-emerald-100 text-emerald-800' :
-                supabaseConnStatus === 'checking' ? 'bg-amber-100 text-amber-800 animate-pulse' :
-                supabaseConnStatus === 'error' ? 'bg-rose-100 text-rose-800' :
-                'bg-slate-100 text-slate-700'
-              }`}>
-                {supabaseConnStatus === 'connected' ? 'Conectado (Real)' :
-                 supabaseConnStatus === 'checking' ? 'Verificando...' :
-                 supabaseConnStatus === 'error' ? 'Error de Enlace' :
-                 'Simulado (Local)'}
-              </span>
+      {offlineQueueCount > 0 && (
+        <div className="bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between shadow-md animate-fade-in text-xs sm:text-sm font-semibold gap-3 border border-amber-400/20">
+          <div className="flex items-center gap-2.5">
+            <div className="animate-pulse bg-white/20 p-1.5 rounded-full text-white shrink-0">
+              <WifiOff size={16} />
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              {supabaseConnStatus === 'connected' ? 'Base de datos en la nube vinculada con éxito. Todos los cambios se guardan y sincronizan en tiempo real.' :
-               supabaseConnStatus === 'checking' ? 'Probando acceso de lectura/escritura en las tablas de tu base de datos Supabase...' :
-               supabaseConnStatus === 'error' ? `Error de conexión detectado. Haz clic para diagnosticar y ver solución técnica.` :
-               'La aplicación está usando almacenamiento local simulado temporal. Los cambios no se guardarán en la nube.'}
-            </p>
+            <span>Tienes <strong>{offlineQueueCount}</strong> {offlineQueueCount === 1 ? 'cambio pendiente' : 'cambios pendientes'} por sincronizar. Trabajando en modo Offline con persistencia local.</span>
           </div>
+          <button 
+            onClick={triggerQueueSync}
+            className="bg-white text-amber-700 hover:bg-amber-50 font-bold px-3 py-1.5 rounded-lg text-xs transition-all shrink-0 active:scale-95 shadow-sm"
+          >
+            Sincronizar Ahora
+          </button>
         </div>
-        <button 
-          onClick={(e) => { e.stopPropagation(); setShowDiagnosticModal(true); }}
-          className="text-[11px] font-bold text-sky-600 hover:text-sky-700 hover:underline px-3 py-1 rounded-md hover:bg-slate-50 border border-slate-100"
-        >
-          {supabaseConnStatus === 'error' ? '⚠️ Diagnosticar' : '🛠️ Configurar & DDL SQL'}
-        </button>
-      </div>
+      )}
 
       {/* DIAGNOSTIC AND CONFIGURATION MODAL */}
-      {showDiagnosticModal && (
+      {false && (
         <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in" id="diagnostic-modal">
           <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 flex flex-col gap-6">
             
@@ -1971,7 +2041,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 <span className="w-2.5 h-2.5 rounded-full bg-sky-600 animate-pulse"></span>
                 <span className="text-sm font-bold text-slate-900">Catálogo de Excursiones en Línea</span>
               </div>
-              <div className="flex flex-wrap gap-1.5 w-full sm:w-auto justify-end">
+              <div className="flex flex-row items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap snap-x justify-start sm:justify-end">
                 <button
                   onClick={() => {
                     setClientSubTab('catalog');
@@ -2038,30 +2108,9 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 </div>
 
                 {loginError && (
-                  <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex flex-col gap-2">
-                    <div className="flex gap-1.5 items-start">
-                      <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                      <span className="font-medium">{loginError}</span>
-                    </div>
-                    {loginError.toLowerCase().includes('confirm') ? (
-                      <div className="bg-white/60 p-2 rounded border border-rose-200/50 text-[11px] text-rose-950 leading-relaxed">
-                        <strong>💡 Solución en Supabase:</strong> Supabase tiene la verificación de correo activa por defecto. Para resolverlo rápido:
-                        <ol className="list-decimal list-inside pl-1 mt-1 space-y-1">
-                          <li>Ve a <strong>Authentication ➡️ Users</strong>.</li>
-                          <li>Busca el usuario, haz clic en los tres puntos <code className="bg-slate-100 px-1 py-0.5 rounded text-xs">...</code> y selecciona <strong>Confirm User</strong>.</li>
-                          <li>O ve a <strong>Providers ➡️ Email</strong> y apaga la opción <strong>Confirm Email</strong>.</li>
-                        </ol>
-                      </div>
-                    ) : (
-                      <div className="bg-white/60 p-2 rounded border border-rose-200/50 text-[11px] text-rose-950 leading-relaxed">
-                        <strong>💡 Verificación rápida en Supabase:</strong>
-                        <ul className="list-disc list-inside pl-1 mt-1 space-y-1">
-                          <li>Revisa en <strong>Authentication ➡️ Users</strong> que el correo esté registrado y diga <code className="text-emerald-700 bg-emerald-50 px-1 rounded">Confirmed</code>.</li>
-                          <li>Si dice <code className="text-amber-700 bg-amber-50 px-1 rounded">Waiting for verification</code>, haz clic en los tres puntos <code className="bg-slate-100 px-1 rounded">...</code> y dale a <strong>Confirm User</strong>.</li>
-                          <li>Asegúrate de que la contraseña sea la correcta.</li>
-                        </ul>
-                      </div>
-                    )}
+                  <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span className="font-medium">{loginError}</span>
                   </div>
                 )}
 
@@ -2077,7 +2126,15 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                       });
 
                       if (error) {
-                        setLoginError(`Error de inicio de sesión: ${error.message}`);
+                        let msg = error.message;
+                        if (msg.toLowerCase().includes('invalid login credentials') || msg.toLowerCase().includes('credentials') || msg.toLowerCase().includes('not found')) {
+                          msg = 'El correo electrónico o la contraseña son incorrectos.';
+                        } else if (msg.toLowerCase().includes('email not confirmed')) {
+                          msg = 'Por favor confirme su correo electrónico antes de iniciar sesión.';
+                        } else {
+                          msg = 'No se pudo iniciar sesión. Por favor verifique sus datos.';
+                        }
+                        setLoginError(msg);
                         return;
                       }
 
@@ -2091,32 +2148,21 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           setOperatorSubTab('dashboard');
                         }
                         setShowLoginPortal(false);
-                        showToast('Sesión iniciada correctamente mediante Supabase Auth.', 'success');
+                        showToast('Sesión iniciada correctamente.', 'success');
                       }
                     } catch (err: any) {
-                      console.error('Error in Supabase auth:', err);
-                      setLoginError('Ocurrió un error inesperado al autenticar con Supabase.');
+                      console.error('Error in login auth:', err);
+                      setLoginError('Ocurrió un error inesperado al iniciar sesión.');
                     }
                   } else {
-                    // Fallback to secure simulated credentials if Supabase is not configured
-                    if (loginEmail === 'carlos@travelbocachica.com' && loginPassword === 'carlos123') {
-                      setPersona('operador');
-                      setOperatorSubTab('dashboard');
-                      setShowLoginPortal(false);
-                    } else if (loginEmail === 'admin@travelbocachica.com' && loginPassword === 'admin123') {
-                      setPersona('administrador');
-                      setAdminSubTab('dashboard');
-                      setShowLoginPortal(false);
-                    } else {
-                      setLoginError('Credenciales inválidas. Por favor verifique el correo y contraseña.');
-                    }
+                    setLoginError('Supabase no está configurado. Por favor, configure las variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en AI Studio Secrets.');
                   }
                 }} className="flex flex-col gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
                     <input 
                       type="email" 
-                      placeholder="carlos@travelbocachica.com"
+                      placeholder="usuario@dominio.com"
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
@@ -2834,7 +2880,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   <span className="text-[10px] text-amber-200 block">Bienvenido, Carlos Méndez</span>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1 w-full sm:w-auto">
+              <div className="flex flex-row items-center gap-1 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap snap-x justify-start">
                 <button
                   onClick={() => setOperatorSubTab('dashboard')}
                   className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
@@ -3502,7 +3548,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   <span className="text-[10px] text-emerald-200 block">Bienvenido, Administrador Principal</span>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1 w-full sm:w-auto">
+              <div className="flex flex-row items-center gap-1 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap snap-x justify-start">
                 <button
                   onClick={() => setAdminSubTab('dashboard')}
                   className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
