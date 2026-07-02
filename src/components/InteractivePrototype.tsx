@@ -12,7 +12,8 @@ import {
   Clock, AlertCircle, Sparkles, User, ShieldAlert,
   Search, Plus, Upload, Eye, RefreshCw, BarChart3,
   LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
-  Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2
+  Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
+  Database, Copy, X, Server, HelpCircle, Check
 } from 'lucide-react';
 
 export default function InteractivePrototype() {
@@ -129,111 +130,122 @@ export default function InteractivePrototype() {
     localStorage.setItem('tbc_tours', JSON.stringify(tours));
   }, [tours]);
 
-  // Sync and Auto-Seed to Supabase if configured
+  // Sync and Auto-Seed to Supabase if configured with connection diagnostics
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (!isSupabaseConfigured || !supabase) {
+      setSupabaseConnStatus('disconnected');
+      return;
+    }
 
     const syncAndSeed = async () => {
       try {
+        setSupabaseConnStatus('checking');
+
         // 1. Sync & Seed TOURS
         const { data: dbTours, error: toursErr } = await supabase.from('tours').select('*');
-        if (!toursErr) {
-          if (!dbTours || dbTours.length === 0) {
-            // Seed tours table
-            const seedPayload = INITIAL_TOURS.map(t => ({
-              id: t.id,
-              nombre: t.nombre,
-              descripcion: t.descripcion,
-              duracion: t.duracion,
-              precio_adulto: t.precioAdulto,
-              precio_nino: t.precioNino,
-              capacidad_maxima: t.capacidadMax,
-              imagen: t.imagen
-            }));
-            await supabase.from('tours').insert(seedPayload);
-          } else {
-            const mappedTours: Tour[] = dbTours.map((t: any) => ({
-              id: t.id,
-              nombre: t.nombre,
-              descripcion: t.descripcion || '',
-              duracion: t.duracion || 'Día entero',
-              precioAdulto: Number(t.precio_adulto ?? 35),
-              precioNino: Number(t.precio_nino ?? 15),
-              capacidadMax: Number(t.capacidad_maxima ?? 12),
-              imagen: t.imagen || ''
-            }));
-            setTours(mappedTours);
-          }
+        if (toursErr) throw toursErr;
+
+        if (!dbTours || dbTours.length === 0) {
+          // Seed tours table
+          const seedPayload = INITIAL_TOURS.map(t => ({
+            id: t.id,
+            nombre: t.nombre,
+            descripcion: t.descripcion,
+            duracion: t.duracion,
+            precio_adulto: t.precioAdulto,
+            precio_nino: t.precioNino,
+            capacidad_maxima: t.capacidadMax,
+            imagen: t.imagen
+          }));
+          const { error: insertErr } = await supabase.from('tours').insert(seedPayload);
+          if (insertErr) throw insertErr;
+        } else {
+          const mappedTours: Tour[] = dbTours.map((t: any) => ({
+            id: t.id,
+            nombre: t.nombre,
+            descripcion: t.descripcion || '',
+            duracion: t.duracion || 'Día entero',
+            precioAdulto: Number(t.precio_adulto ?? 35),
+            precioNino: Number(t.precio_nino ?? 15),
+            capacidadMax: Number(t.capacidad_maxima ?? 12),
+            imagen: t.imagen || ''
+          }));
+          setTours(mappedTours);
         }
 
         // 2. Sync & Seed BOATS
         const { data: dbBoats, error: boatsErr } = await supabase.from('boats').select('*');
-        if (!boatsErr) {
-          if (!dbBoats || dbBoats.length === 0) {
-            const seedPayload = INITIAL_LANCHAS.map(l => ({
-              id: l.id,
-              nombre: l.nombre,
-              capacidad: l.capacidadMax,
-              estado: l.estado === 'disponible' ? 'disponible' : 'en_mantenimiento'
-            }));
-            await supabase.from('boats').insert(seedPayload);
-          } else {
-            const mappedBoats: Lancha[] = dbBoats.map((b: any) => ({
-              id: b.id,
-              nombre: b.nombre,
-              capacidadMax: Number(b.capacidad ?? 12),
-              estado: b.estado === 'disponible' ? 'disponible' : 'mantenimiento'
-            }));
-            setBoats(mappedBoats);
-          }
+        if (boatsErr) throw boatsErr;
+
+        if (!dbBoats || dbBoats.length === 0) {
+          const seedPayload = INITIAL_LANCHAS.map(l => ({
+            id: l.id,
+            nombre: l.nombre,
+            capacidad: l.capacidadMax,
+            estado: l.estado === 'disponible' ? 'disponible' : 'en_mantenimiento'
+          }));
+          const { error: insertErr } = await supabase.from('boats').insert(seedPayload);
+          if (insertErr) throw insertErr;
+        } else {
+          const mappedBoats: Lancha[] = dbBoats.map((b: any) => ({
+            id: b.id,
+            nombre: b.nombre,
+            capacidadMax: Number(b.capacidad ?? 12),
+            estado: b.estado === 'disponible' ? 'disponible' : 'mantenimiento'
+          }));
+          setBoats(mappedBoats);
         }
 
         // 3. Sync & Seed GUIDES
         const { data: dbGuides, error: guidesErr } = await supabase.from('guides').select('*');
-        if (!guidesErr) {
-          if (!dbGuides || dbGuides.length === 0) {
-            const seedPayload = INITIAL_GUIAS.map(g => ({
-              id: g.id,
-              nombre: g.nombre,
-              estado: g.estado === 'disponible' ? 'activo' : 'inactivo'
-            }));
-            await supabase.from('guides').insert(seedPayload);
-          } else {
-            const mappedGuides: Guia[] = dbGuides.map((g: any) => ({
-              id: g.id,
-              nombre: g.nombre,
-              estado: g.estado === 'activo' || g.estado === 'disponible' ? 'disponible' : 'ocupado'
-            }));
-            setGuides(mappedGuides);
-          }
+        if (guidesErr) throw guidesErr;
+
+        if (!dbGuides || dbGuides.length === 0) {
+          const seedPayload = INITIAL_GUIAS.map(g => ({
+            id: g.id,
+            nombre: g.nombre,
+            estado: g.estado === 'disponible' ? 'activo' : 'inactivo'
+          }));
+          const { error: insertErr } = await supabase.from('guides').insert(seedPayload);
+          if (insertErr) throw insertErr;
+        } else {
+          const mappedGuides: Guia[] = dbGuides.map((g: any) => ({
+            id: g.id,
+            nombre: g.nombre,
+            estado: g.estado === 'activo' || g.estado === 'disponible' ? 'disponible' : 'ocupado'
+          }));
+          setGuides(mappedGuides);
         }
 
         // 4. Sync & Seed CLIENTS
         const { data: dbClients, error: clientsErr } = await supabase.from('clients').select('*');
-        if (!clientsErr) {
-          if (!dbClients || dbClients.length === 0) {
-            const seedPayload = MOCK_CLIENTS.map(c => ({
-              nombre: c.nombre,
-              telefono: c.telefono,
-              email: c.email || `${c.nombre.toLowerCase().replace(/\s+/g, '')}@gmail.com`
-            }));
-            await supabase.from('clients').insert(seedPayload);
-          } else {
-            const mappedClients: Client[] = dbClients.map((c: any) => ({
-              id: c.id,
-              nombre: c.nombre,
-              telefono: c.telefono,
-              email: c.email || undefined,
-              fechaRegistro: c.created_at ? new Date(c.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-              registradoPor: 'operador'
-            }));
-            setClients(mappedClients);
-          }
+        if (clientsErr) throw clientsErr;
+
+        if (!dbClients || dbClients.length === 0) {
+          const seedPayload = MOCK_CLIENTS.map(c => ({
+            nombre: c.nombre,
+            telefono: c.telefono,
+            email: c.email || `${c.nombre.toLowerCase().replace(/\s+/g, '')}@gmail.com`
+          }));
+          const { error: insertErr } = await supabase.from('clients').insert(seedPayload);
+          if (insertErr) throw insertErr;
+        } else {
+          const mappedClients: Client[] = dbClients.map((c: any) => ({
+            id: c.id,
+            nombre: c.nombre,
+            telefono: c.telefono,
+            email: c.email || undefined,
+            fechaRegistro: c.created_at ? new Date(c.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+            registradoPor: 'operador'
+          }));
+          setClients(mappedClients);
         }
 
         // 5. Sync BOOKINGS
         const { data: dbBookings, error: bookingsErr } = await supabase.from('bookings').select('*');
-        if (!bookingsErr && dbBookings && dbBookings.length > 0) {
+        if (bookingsErr) throw bookingsErr;
+
+        if (dbBookings && dbBookings.length > 0) {
           const mappedBookings: Booking[] = dbBookings.map((b: any) => ({
             id: b.id,
             clienteId: b.client_id || undefined,
@@ -260,8 +272,13 @@ export default function InteractivePrototype() {
           }));
           setBookings(mappedBookings);
         }
-      } catch (err) {
+
+        setSupabaseConnStatus('connected');
+        setSupabaseErrorDetails('');
+      } catch (err: any) {
         console.error('Error sincronizando o sembrando datos en Supabase:', err);
+        setSupabaseConnStatus('error');
+        setSupabaseErrorDetails(err?.message || err?.details || JSON.stringify(err));
       }
     };
 
@@ -649,6 +666,14 @@ export default function InteractivePrototype() {
 
   const [newGuideName, setNewGuideName] = useState('');
 
+  // Editing state for resources
+  const [editingBoatId, setEditingBoatId] = useState<string | null>(null);
+  const [editingBoatName, setEditingBoatName] = useState('');
+  const [editingBoatCapacity, setEditingBoatCapacity] = useState(12);
+
+  const [editingGuideId, setEditingGuideId] = useState<string | null>(null);
+  const [editingGuideName, setEditingGuideName] = useState('');
+
   const [newTourName, setNewTourName] = useState('');
   const [newTourAdultPrice, setNewTourAdultPrice] = useState(35);
   const [newTourKidPrice, setNewTourKidPrice] = useState(15);
@@ -656,6 +681,13 @@ export default function InteractivePrototype() {
   const [newTourImg, setNewTourImg] = useState('');
   const [newTourDuration, setNewTourDuration] = useState('Todo el día');
   const [editingTourId, setEditingTourId] = useState<string | null>(null);
+
+  // --- SUPABASE DIAGNOSTIC STATE ---
+  const [supabaseConnStatus, setSupabaseConnStatus] = useState<'checking' | 'connected' | 'error' | 'disconnected'>(
+    isSupabaseConfigured ? 'checking' : 'disconnected'
+  );
+  const [supabaseErrorDetails, setSupabaseErrorDetails] = useState<string>('');
+  const [showDiagnosticModal, setShowDiagnosticModal] = useState(false);
 
   const opFilteredBookings = useMemo(() => {
     let list = bookings;
@@ -743,7 +775,7 @@ export default function InteractivePrototype() {
   };
 
   // Handle new boat creation
-  const handleCreateBoat = (e: React.FormEvent) => {
+  const handleCreateBoat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBoatName.trim()) {
       showToast('El nombre de la lancha es requerido.', 'error');
@@ -755,6 +787,23 @@ export default function InteractivePrototype() {
       capacidadMax: newBoatCapacity,
       estado: 'disponible' as const
     };
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase.from('boats').insert({
+          id: newB.id,
+          nombre: newB.nombre,
+          capacidad: newB.capacidadMax,
+          estado: 'disponible'
+        });
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error insertando lancha en Supabase:', err);
+        showToast('Error al registrar lancha en la base de datos de Supabase.', 'error');
+        return;
+      }
+    }
+
     setBoats(prev => [...prev, newB]);
     showToast(`Lancha "${newBoatName}" agregada con éxito a la flota.`, 'success');
     setNewBoatName('');
@@ -762,7 +811,7 @@ export default function InteractivePrototype() {
   };
 
   // Handle new guide/captain creation
-  const handleCreateGuide = (e: React.FormEvent) => {
+  const handleCreateGuide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newGuideName.trim()) {
       showToast('El nombre del capitán es requerido.', 'error');
@@ -771,11 +820,160 @@ export default function InteractivePrototype() {
     const newG = {
       id: 'guide-' + Date.now(),
       nombre: newGuideName,
-      estado: 'activo' as const
+      estado: 'disponible' as const
     };
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase.from('guides').insert({
+          id: newG.id,
+          nombre: newG.nombre,
+          estado: 'activo'
+        });
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error insertando guía en Supabase:', err);
+        showToast('Error al registrar capitán en la base de datos de Supabase.', 'error');
+        return;
+      }
+    }
+
     setGuides(prev => [...prev, newG]);
     showToast(`Capitán / Guía "${newGuideName}" registrado con éxito.`, 'success');
     setNewGuideName('');
+  };
+
+  // Handle boat status update
+  const handleUpdateBoatStatus = async (boatId: string, newStatus: 'disponible' | 'mantenimiento') => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('boats')
+          .update({ estado: newStatus === 'disponible' ? 'disponible' : 'en_mantenimiento' })
+          .eq('id', boatId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error actualizando estado de lancha en Supabase:', err);
+        showToast('Error al actualizar el estado en Supabase.', 'error');
+        return;
+      }
+    }
+    setBoats(prev => prev.map(b => b.id === boatId ? { ...b, estado: newStatus } : b));
+    showToast('Estado de lancha actualizado correctamente.', 'success');
+  };
+
+  // Handle boat editing saving
+  const handleSaveBoatEdit = async (boatId: string) => {
+    if (!editingBoatName.trim()) {
+      showToast('El nombre de la lancha no puede estar vacío.', 'error');
+      return;
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('boats')
+          .update({
+            nombre: editingBoatName,
+            capacidad: editingBoatCapacity
+          })
+          .eq('id', boatId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error editando lancha en Supabase:', err);
+        showToast('Error al guardar cambios de lancha en Supabase.', 'error');
+        return;
+      }
+    }
+
+    setBoats(prev => prev.map(b => b.id === boatId ? { ...b, nombre: editingBoatName, capacidadMax: editingBoatCapacity } : b));
+    setEditingBoatId(null);
+    showToast('Lancha editada con éxito.', 'success');
+  };
+
+  // Handle boat deletion
+  const handleDeleteBoat = async (boatId: string) => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('boats')
+          .delete()
+          .eq('id', boatId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error eliminando lancha de Supabase:', err);
+        showToast('Error al eliminar lancha de Supabase.', 'error');
+        return;
+      }
+    }
+    setBoats(prev => prev.filter(b => b.id !== boatId));
+    showToast('Lancha eliminada con éxito.', 'success');
+  };
+
+  // Handle guide status update
+  const handleUpdateGuideStatus = async (guideId: string, newStatus: 'disponible' | 'ocupado') => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('guides')
+          .update({ estado: newStatus === 'disponible' ? 'activo' : 'inactivo' })
+          .eq('id', guideId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error actualizando estado del guía en Supabase:', err);
+        showToast('Error al actualizar estado del capitán en Supabase.', 'error');
+        return;
+      }
+    }
+    setGuides(prev => prev.map(g => g.id === guideId ? { ...g, estado: newStatus } : g));
+    showToast('Estado del capitán actualizado correctamente.', 'success');
+  };
+
+  // Handle guide editing saving
+  const handleSaveGuideEdit = async (guideId: string) => {
+    if (!editingGuideName.trim()) {
+      showToast('El nombre del capitán no puede estar vacío.', 'error');
+      return;
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('guides')
+          .update({
+            nombre: editingGuideName
+          })
+          .eq('id', guideId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error editando capitán en Supabase:', err);
+        showToast('Error al guardar cambios de capitán en Supabase.', 'error');
+        return;
+      }
+    }
+
+    setGuides(prev => prev.map(g => g.id === guideId ? { ...g, nombre: editingGuideName } : g));
+    setEditingGuideId(null);
+    showToast('Capitán editado con éxito.', 'success');
+  };
+
+  // Handle guide deletion
+  const handleDeleteGuide = async (guideId: string) => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('guides')
+          .delete()
+          .eq('id', guideId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error eliminando capitán de Supabase:', err);
+        showToast('Error al eliminar capitán de Supabase.', 'error');
+        return;
+      }
+    }
+    setGuides(prev => prev.filter(g => g.id !== guideId));
+    showToast('Capitán eliminado con éxito.', 'success');
   };
 
   // Handle new tour package creation or updating
@@ -1415,6 +1613,350 @@ export default function InteractivePrototype() {
   return (
     <div className="flex flex-col gap-6" id="interactive-prototype-section">
       
+      {/* SUPABASE CONNECTION STATUS BAR */}
+      <div 
+        onClick={() => setShowDiagnosticModal(true)}
+        className="flex flex-col sm:flex-row items-center justify-between px-4 py-3 bg-white border border-slate-200/85 rounded-xl shadow-sm hover:border-sky-300 hover:shadow-md transition-all cursor-pointer gap-3"
+        id="supabase-status-bar"
+      >
+        <div className="flex items-center gap-3">
+          <div className={`p-2 rounded-lg ${
+            supabaseConnStatus === 'connected' ? 'bg-emerald-50 text-emerald-600' :
+            supabaseConnStatus === 'checking' ? 'bg-amber-50 text-amber-600' :
+            supabaseConnStatus === 'error' ? 'bg-rose-50 text-rose-600' :
+            'bg-slate-50 text-slate-500'
+          }`}>
+            <Database size={18} className={supabaseConnStatus === 'checking' ? 'animate-spin' : ''} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-xs text-slate-800">Canal de Sincronización Supabase</span>
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                supabaseConnStatus === 'connected' ? 'bg-emerald-100 text-emerald-800' :
+                supabaseConnStatus === 'checking' ? 'bg-amber-100 text-amber-800 animate-pulse' :
+                supabaseConnStatus === 'error' ? 'bg-rose-100 text-rose-800' :
+                'bg-slate-100 text-slate-700'
+              }`}>
+                {supabaseConnStatus === 'connected' ? 'Conectado (Real)' :
+                 supabaseConnStatus === 'checking' ? 'Verificando...' :
+                 supabaseConnStatus === 'error' ? 'Error de Enlace' :
+                 'Simulado (Local)'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {supabaseConnStatus === 'connected' ? 'Base de datos en la nube vinculada con éxito. Todos los cambios se guardan y sincronizan en tiempo real.' :
+               supabaseConnStatus === 'checking' ? 'Probando acceso de lectura/escritura en las tablas de tu base de datos Supabase...' :
+               supabaseConnStatus === 'error' ? `Error de conexión detectado. Haz clic para diagnosticar y ver solución técnica.` :
+               'La aplicación está usando almacenamiento local simulado temporal. Los cambios no se guardarán en la nube.'}
+            </p>
+          </div>
+        </div>
+        <button 
+          onClick={(e) => { e.stopPropagation(); setShowDiagnosticModal(true); }}
+          className="text-[11px] font-bold text-sky-600 hover:text-sky-700 hover:underline px-3 py-1 rounded-md hover:bg-slate-50 border border-slate-100"
+        >
+          {supabaseConnStatus === 'error' ? '⚠️ Diagnosticar' : '🛠️ Configurar & DDL SQL'}
+        </button>
+      </div>
+
+      {/* DIAGNOSTIC AND CONFIGURATION MODAL */}
+      {showDiagnosticModal && (
+        <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in" id="diagnostic-modal">
+          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 flex flex-col gap-6">
+            
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-sky-50 text-sky-600 rounded-lg">
+                  <Server size={18} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">Estado de Enlace con Supabase</h3>
+                  <p className="text-xs text-slate-500">Diagnóstico técnico de integración y sincronización de base de datos</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setShowDiagnosticModal(false)}
+                className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Status Checklist / Indicator */}
+            <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700">Canal de Conexión</span>
+                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                  supabaseConnStatus === 'connected' ? 'bg-emerald-100 text-emerald-800' :
+                  supabaseConnStatus === 'checking' ? 'bg-amber-100 text-amber-800' :
+                  supabaseConnStatus === 'error' ? 'bg-rose-100 text-rose-800' :
+                  'bg-slate-100 text-slate-700'
+                }`}>
+                  <span className={`w-2 h-2 rounded-full ${
+                    supabaseConnStatus === 'connected' ? 'bg-emerald-500' :
+                    supabaseConnStatus === 'checking' ? 'bg-amber-500 animate-ping' :
+                    supabaseConnStatus === 'error' ? 'bg-rose-500' :
+                    'bg-slate-400'
+                  }`} />
+                  {supabaseConnStatus === 'connected' ? 'Supabase Activo y Sincronizado' :
+                   supabaseConnStatus === 'checking' ? 'Comprobando Canal...' :
+                   supabaseConnStatus === 'error' ? 'Fallo en la Sincronización' :
+                   'Desconectado (Simulación)'}
+                </span>
+              </div>
+
+              {/* Masked API Credentials info */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+                <div className="bg-white border border-slate-150 p-2.5 rounded-lg flex flex-col gap-1">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">URL del Proyecto (VITE_SUPABASE_URL)</span>
+                  <span className="text-xs font-mono text-slate-700 truncate">
+                    {import.meta.env.VITE_SUPABASE_URL 
+                      ? `${import.meta.env.VITE_SUPABASE_URL.substring(0, 22)}...` 
+                      : '❌ No configurado'}
+                  </span>
+                </div>
+                <div className="bg-white border border-slate-150 p-2.5 rounded-lg flex flex-col gap-1">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Llave Anónima (VITE_SUPABASE_ANON_KEY)</span>
+                  <span className="text-xs font-mono text-slate-700 truncate">
+                    {import.meta.env.VITE_SUPABASE_ANON_KEY 
+                      ? `${import.meta.env.VITE_SUPABASE_ANON_KEY.substring(0, 15)}...` 
+                      : '❌ No configurado'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Error explanation if present */}
+              {supabaseConnStatus === 'error' && (
+                <div className="bg-rose-50 border border-rose-100 p-3.5 rounded-lg flex flex-col gap-1.5 text-xs text-rose-900">
+                  <div className="flex items-center gap-1.5 font-bold text-rose-800">
+                    <AlertCircle size={14} />
+                    <span>Detalles Técnicos del Error:</span>
+                  </div>
+                  <code className="bg-white/60 p-2 rounded border border-rose-200/50 font-mono text-[10px] break-all block max-h-24 overflow-y-auto">
+                    {supabaseErrorDetails}
+                  </code>
+                  <p className="mt-1 text-[11px] leading-relaxed">
+                    {supabaseErrorDetails.toLowerCase().includes('relation') ? (
+                      <strong>💡 Causa Común:</strong>
+                    ) : (
+                      <strong>💡 Sugerencia:</strong>
+                    )}
+                    {supabaseErrorDetails.toLowerCase().includes('relation') 
+                      ? " Las tablas no han sido creadas en tu proyecto de Supabase. Copia el script SQL de abajo, ve a Supabase SQL Editor, pégalo y presiona RUN." 
+                      : " Revisa que tus variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en el panel de secretos sean correctas y que hayas reiniciado el servidor de desarrollo."}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Checklist Paso a Paso */}
+            <div className="flex flex-col gap-3">
+              <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">¿Cómo conectar tu base de datos Supabase Real?</h4>
+              
+              <div className="flex flex-col gap-2.5 text-xs">
+                <div className="flex gap-2.5 items-start">
+                  <div className="w-5 h-5 rounded-full bg-sky-50 text-sky-600 flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5">1</div>
+                  <div>
+                    <span className="font-bold text-slate-800 block">Crea un proyecto en Supabase</span>
+                    <p className="text-slate-500 mt-0.5">Regístrate gratis en <a href="https://supabase.com" target="_blank" rel="noreferrer" className="text-sky-600 hover:underline font-semibold">supabase.com</a> y crea un nuevo proyecto llamado <strong>Travel Boca Chica</strong>.</p>
+                  </div>
+                </div>
+
+                <div className="flex gap-2.5 items-start">
+                  <div className="w-5 h-5 rounded-full bg-sky-50 text-sky-600 flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5">2</div>
+                  <div className="w-full">
+                    <span className="font-bold text-slate-800 block">Ejecuta el Script SQL en el Panel de Supabase</span>
+                    <p className="text-slate-500 mt-0.5 mb-2">Ve a la sección <strong>SQL Editor</strong> en tu panel de Supabase, crea un nuevo archivo de consulta ("New Query"), pega el siguiente código y presiona <strong>RUN</strong>:</p>
+                    
+                    {/* Copyable SQL Schema */}
+                    <div className="relative border border-slate-200 rounded-lg overflow-hidden bg-slate-900 text-slate-100 text-[10px] font-mono p-3">
+                      <div className="absolute right-2 top-2 z-10">
+                        <button
+                          onClick={() => {
+                            const sqlText = `-- Esquema Relacional de Travel Boca Chica para Supabase
+CREATE TABLE IF NOT EXISTS public.clients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nombre VARCHAR(100) NOT NULL,
+    telefono VARCHAR(20) NOT NULL,
+    email VARCHAR(100) UNIQUE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.tours (
+    id VARCHAR(50) PRIMARY KEY,
+    nombre VARCHAR(150) NOT NULL,
+    descripcion TEXT,
+    duracion VARCHAR(50) NOT NULL,
+    precio_adulto NUMERIC(10, 2) NOT NULL,
+    precio_nino NUMERIC(10, 2) NOT NULL,
+    capacidad_maxima INT NOT NULL,
+    imagen TEXT
+);
+
+CREATE TABLE IF NOT EXISTS public.boats (
+    id VARCHAR(50) PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    capacidad INT NOT NULL,
+    estado VARCHAR(30) DEFAULT 'disponible' CHECK (estado IN ('disponible', 'en_mantenimiento', 'en_viaje')) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.guides (
+    id VARCHAR(50) PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    telefono VARCHAR(20),
+    estado VARCHAR(30) DEFAULT 'activo' CHECK (estado IN ('activo', 'inactivo', 'en_viaje')) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.bookings (
+    id VARCHAR(50) PRIMARY KEY,
+    client_id UUID REFERENCES public.clients(id) ON DELETE RESTRICT,
+    nombre_cliente VARCHAR(150) NOT NULL,
+    telefono_cliente VARCHAR(50) NOT NULL,
+    email_cliente VARCHAR(100),
+    tour_id VARCHAR(50) REFERENCES public.tours(id) ON DELETE RESTRICT NOT NULL,
+    fecha_tour DATE NOT NULL,
+    hora_salida VARCHAR(10) NOT NULL,
+    cantidad_adultos INT DEFAULT 1 NOT NULL,
+    cantidad_ninos INT DEFAULT 0 NOT NULL,
+    costo_total NUMERIC(10, 2) NOT NULL,
+    abono NUMERIC(10, 2) DEFAULT 0.00 NOT NULL,
+    saldo_pendiente NUMERIC(10, 2) NOT NULL,
+    estado VARCHAR(30) DEFAULT 'pendiente_pago' CHECK (estado IN ('pendiente_pago', 'pendiente_validacion', 'confirmada', 'cancelada')) NOT NULL,
+    metodo_pago VARCHAR(50) DEFAULT 'Yappy',
+    comprobante_url TEXT,
+    comprobante_nombre VARCHAR(255),
+    mensaje_rechazo TEXT,
+    lancha_id VARCHAR(50) REFERENCES public.boats(id) ON DELETE SET NULL,
+    guia_id VARCHAR(50) REFERENCES public.guides(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.change_history (
+    id BIGSERIAL PRIMARY KEY,
+    booking_id VARCHAR(50) REFERENCES public.bookings(id) ON DELETE CASCADE NOT NULL,
+    fecha TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    usuario VARCHAR(100) NOT NULL,
+    accion TEXT NOT NULL
+);`;
+                            navigator.clipboard.writeText(sqlText);
+                            showToast('Código SQL copiado al portapapeles.', 'success');
+                          }}
+                          className="px-2 py-1 bg-slate-800 text-slate-300 rounded border border-slate-700 hover:bg-slate-700 flex items-center gap-1 transition-all"
+                          title="Copiar SQL"
+                        >
+                          <Copy size={11} />
+                          <span>Copiar SQL</span>
+                        </button>
+                      </div>
+                      <div className="max-h-40 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800 pr-12 whitespace-pre leading-normal text-[9px]">
+{`-- 1. Clientes
+CREATE TABLE IF NOT EXISTS public.clients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nombre VARCHAR(100) NOT NULL,
+    telefono VARCHAR(20) NOT NULL,
+    email VARCHAR(100) UNIQUE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 2. Tours
+CREATE TABLE IF NOT EXISTS public.tours (
+    id VARCHAR(50) PRIMARY KEY,
+    nombre VARCHAR(150) NOT NULL,
+    descripcion TEXT,
+    duracion VARCHAR(50) NOT NULL,
+    precio_adulto NUMERIC(10, 2) NOT NULL,
+    precio_nino NUMERIC(10, 2) NOT NULL,
+    capacidad_maxima INT NOT NULL,
+    imagen TEXT
+);
+
+-- 3. Lanchas
+CREATE TABLE IF NOT EXISTS public.boats (
+    id VARCHAR(50) PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    capacidad INT NOT NULL,
+    estado VARCHAR(30) DEFAULT 'disponible' CHECK (estado IN ('disponible', 'en_mantenimiento', 'en_viaje')) NOT NULL
+);
+
+-- 4. Guías
+CREATE TABLE IF NOT EXISTS public.guides (
+    id VARCHAR(50) PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    telefono VARCHAR(20),
+    estado VARCHAR(30) DEFAULT 'activo' CHECK (estado IN ('activo', 'inactivo', 'en_viaje')) NOT NULL
+);
+
+-- 5. Reservas (Bookings)
+CREATE TABLE IF NOT EXISTS public.bookings (
+    id VARCHAR(50) PRIMARY KEY,
+    client_id UUID REFERENCES public.clients(id) ON DELETE RESTRICT,
+    nombre_cliente VARCHAR(150) NOT NULL,
+    telefono_cliente VARCHAR(50) NOT NULL,
+    email_cliente VARCHAR(100),
+    tour_id VARCHAR(50) REFERENCES public.tours(id) ON DELETE RESTRICT NOT NULL,
+    fecha_tour DATE NOT NULL,
+    hora_salida VARCHAR(10) NOT NULL,
+    cantidad_adultos INT DEFAULT 1 NOT NULL,
+    cantidad_ninos INT DEFAULT 0 NOT NULL,
+    costo_total NUMERIC(10, 2) NOT NULL,
+    abono NUMERIC(10, 2) DEFAULT 0.00 NOT NULL,
+    saldo_pendiente NUMERIC(10, 2) NOT NULL,
+    estado VARCHAR(30) DEFAULT 'pendiente_pago' CHECK (estado IN ('pendiente_pago', 'pendiente_validacion', 'confirmada', 'cancelada')) NOT NULL,
+    metodo_pago VARCHAR(50) DEFAULT 'Yappy',
+    comprobante_url TEXT,
+    comprobante_nombre VARCHAR(255),
+    mensaje_rechazo TEXT,
+    lancha_id VARCHAR(50) REFERENCES public.boats(id) ON DELETE SET NULL,
+    guia_id VARCHAR(50) REFERENCES public.guides(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 6. Historial de Cambios
+CREATE TABLE IF NOT EXISTS public.change_history (
+    id BIGSERIAL PRIMARY KEY,
+    booking_id VARCHAR(50) REFERENCES public.bookings(id) ON DELETE CASCADE NOT NULL,
+    fecha TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    usuario VARCHAR(100) NOT NULL,
+    accion TEXT NOT NULL
+);`}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-2.5 items-start">
+                  <div className="w-5 h-5 rounded-full bg-sky-50 text-sky-600 flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5">3</div>
+                  <div>
+                    <span className="font-bold text-slate-800 block">Configura las credenciales en AI Studio Secrets</span>
+                    <p className="text-slate-500 mt-0.5">
+                      Ve a la configuración de tu proyecto en el menú de la izquierda, abre la sección <strong>Secrets / Configuración</strong> de AI Studio y agrega estas dos variables copiadas desde la sección de configuración (API Settings) de tu proyecto de Supabase:
+                    </p>
+                    <ul className="list-disc list-inside mt-1.5 space-y-1 text-slate-600 pl-1 font-mono text-[11px]">
+                      <li><strong className="text-slate-800">VITE_SUPABASE_URL</strong>: Tu URL de proyecto</li>
+                      <li><strong className="text-slate-800">VITE_SUPABASE_ANON_KEY</strong>: Tu llave pública anónima</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-end border-t border-slate-100 pt-4 gap-2">
+              <button
+                onClick={() => {
+                  setShowDiagnosticModal(false);
+                }}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs transition-all"
+              >
+                Cerrar Diagnóstico
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
       {/* PERSONA ENVIRONMENT CONTAINER */}
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-6 shadow-inner">
         
@@ -1496,9 +2038,30 @@ export default function InteractivePrototype() {
                 </div>
 
                 {loginError && (
-                  <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                    <span>{loginError}</span>
+                  <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex flex-col gap-2">
+                    <div className="flex gap-1.5 items-start">
+                      <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                      <span className="font-medium">{loginError}</span>
+                    </div>
+                    {loginError.toLowerCase().includes('confirm') ? (
+                      <div className="bg-white/60 p-2 rounded border border-rose-200/50 text-[11px] text-rose-950 leading-relaxed">
+                        <strong>💡 Solución en Supabase:</strong> Supabase tiene la verificación de correo activa por defecto. Para resolverlo rápido:
+                        <ol className="list-decimal list-inside pl-1 mt-1 space-y-1">
+                          <li>Ve a <strong>Authentication ➡️ Users</strong>.</li>
+                          <li>Busca el usuario, haz clic en los tres puntos <code className="bg-slate-100 px-1 py-0.5 rounded text-xs">...</code> y selecciona <strong>Confirm User</strong>.</li>
+                          <li>O ve a <strong>Providers ➡️ Email</strong> y apaga la opción <strong>Confirm Email</strong>.</li>
+                        </ol>
+                      </div>
+                    ) : (
+                      <div className="bg-white/60 p-2 rounded border border-rose-200/50 text-[11px] text-rose-950 leading-relaxed">
+                        <strong>💡 Verificación rápida en Supabase:</strong>
+                        <ul className="list-disc list-inside pl-1 mt-1 space-y-1">
+                          <li>Revisa en <strong>Authentication ➡️ Users</strong> que el correo esté registrado y diga <code className="text-emerald-700 bg-emerald-50 px-1 rounded">Confirmed</code>.</li>
+                          <li>Si dice <code className="text-amber-700 bg-amber-50 px-1 rounded">Waiting for verification</code>, haz clic en los tres puntos <code className="bg-slate-100 px-1 rounded">...</code> y dale a <strong>Confirm User</strong>.</li>
+                          <li>Asegúrate de que la contraseña sea la correcta.</li>
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3547,31 +4110,95 @@ export default function InteractivePrototype() {
                   <div className="flex flex-col gap-3">
                     <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Flota de Lanchas</h5>
                     <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-1">
-                      {boats.map(bt => (
-                        <div key={bt.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs">
-                          <div>
-                            <span className="font-bold text-slate-800 flex items-center gap-1">
-                              <Ship size={14} className="text-slate-400" />
-                              {bt.nombre}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block mt-0.5">Capacidad Max: {bt.capacidadMax} Pasajeros</span>
+                      {boats.map(bt => {
+                        const isEditing = editingBoatId === bt.id;
+                        return (
+                          <div key={bt.id} className="p-3 bg-slate-50 border rounded-lg flex flex-col gap-2 text-xs">
+                            {isEditing ? (
+                              <div className="flex flex-col gap-1.5 w-full">
+                                <input
+                                  type="text"
+                                  value={editingBoatName}
+                                  onChange={(e) => setEditingBoatName(e.target.value)}
+                                  className="w-full bg-white border p-1 rounded text-xs"
+                                  placeholder="Nombre de la lancha"
+                                />
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] text-slate-400">Capacidad:</span>
+                                  <input
+                                    type="number"
+                                    value={editingBoatCapacity}
+                                    onChange={(e) => setEditingBoatCapacity(parseInt(e.target.value) || 12)}
+                                    className="w-16 bg-white border p-1 rounded text-xs"
+                                  />
+                                </div>
+                                <div className="flex gap-2 mt-1 justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingBoatId(null)}
+                                    className="px-2 py-1 bg-slate-200 hover:bg-slate-300 rounded font-bold text-[10px]"
+                                  >
+                                    Cancelar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveBoatEdit(bt.id)}
+                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[10px]"
+                                  >
+                                    Guardar
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2 w-full">
+                                <div className="flex-1 min-w-0">
+                                  <span className="font-bold text-slate-800 flex items-center gap-1 truncate">
+                                    <Ship size={14} className="text-slate-400 shrink-0" />
+                                    {bt.nombre}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 block mt-0.5">Capacidad Max: {bt.capacidadMax} Pasajeros</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <select 
+                                    value={bt.estado}
+                                    onChange={(e) => {
+                                      const newStatus = e.target.value as 'disponible' | 'mantenimiento';
+                                      handleUpdateBoatStatus(bt.id, newStatus);
+                                    }}
+                                    className={`p-1 rounded text-[11px] font-bold border cursor-pointer ${
+                                      bt.estado === 'disponible' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
+                                    }`}
+                                    id={`select-boat-status-${bt.id}`}
+                                  >
+                                    <option value="disponible">Disponible</option>
+                                    <option value="mantenimiento">Mantenimiento</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingBoatId(bt.id);
+                                      setEditingBoatName(bt.nombre);
+                                      setEditingBoatCapacity(bt.capacidadMax);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors"
+                                    title="Editar Lancha"
+                                  >
+                                    <Edit2 size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteBoat(bt.id)}
+                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                                    title="Eliminar Lancha"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                          <select 
-                            value={bt.estado}
-                            onChange={(e) => {
-                              const newStatus = e.target.value as 'disponible' | 'mantenimiento';
-                              setBoats(prev => prev.map(b => b.id === bt.id ? { ...b, estado: newStatus } : b));
-                            }}
-                            className={`p-1.5 rounded text-xs font-bold border ${
-                              bt.estado === 'disponible' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'
-                            }`}
-                            id={`select-boat-status-${bt.id}`}
-                          >
-                            <option value="disponible">Disponible</option>
-                            <option value="mantenimiento">Mantenimiento</option>
-                          </select>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -3579,17 +4206,81 @@ export default function InteractivePrototype() {
                   <div className="flex flex-col gap-3">
                     <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Cuerpo de Guías y Capitanes</h5>
                     <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-1">
-                      {guides.map(g => (
-                        <div key={g.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-800 flex items-center gap-1">
-                            <User size={14} className="text-slate-400" />
-                            {g.nombre}
-                          </span>
-                          <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-100 text-emerald-800 font-bold uppercase text-[10px]">
-                            {g.estado}
-                          </span>
-                        </div>
-                      ))}
+                      {guides.map(g => {
+                        const isEditing = editingGuideId === g.id;
+                        return (
+                          <div key={g.id} className="p-3 bg-slate-50 border rounded-lg flex flex-col gap-2 text-xs">
+                            {isEditing ? (
+                              <div className="flex flex-col gap-1.5 w-full">
+                                <input
+                                  type="text"
+                                  value={editingGuideName}
+                                  onChange={(e) => setEditingGuideName(e.target.value)}
+                                  className="w-full bg-white border p-1 rounded text-xs"
+                                  placeholder="Nombre del capitán"
+                                />
+                                <div className="flex gap-2 mt-1 justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingGuideId(null)}
+                                    className="px-2 py-1 bg-slate-200 hover:bg-slate-300 rounded font-bold text-[10px]"
+                                  >
+                                    Cancelar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveGuideEdit(g.id)}
+                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[10px]"
+                                  >
+                                    Guardar
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2 w-full">
+                                <span className="font-bold text-slate-800 flex items-center gap-1 truncate">
+                                  <User size={14} className="text-slate-400 shrink-0" />
+                                  {g.nombre}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <select
+                                    value={g.estado}
+                                    onChange={(e) => {
+                                      const newStatus = e.target.value as 'disponible' | 'ocupado';
+                                      handleUpdateGuideStatus(g.id, newStatus);
+                                    }}
+                                    className={`p-1 rounded text-[11px] font-bold border cursor-pointer ${
+                                      g.estado === 'disponible' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+                                    }`}
+                                  >
+                                    <option value="disponible">Disponible</option>
+                                    <option value="ocupado">No Disp.</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingGuideId(g.id);
+                                      setEditingGuideName(g.nombre);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors"
+                                    title="Editar Capitán"
+                                  >
+                                    <Edit2 size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteGuide(g.id)}
+                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                                    title="Eliminar Capitán"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
