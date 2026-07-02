@@ -19,27 +19,27 @@ import {
 export default function InteractivePrototype() {
   // Simulator state: Load from local storage if exists, otherwise use initial mock data
   const [bookings, setBookings] = useState<Booking[]>(() => {
-    const saved = localStorage.getItem('tbc_bookings');
+    const saved = localStorage.getItem('tbc_bookings_prod');
     return saved ? JSON.parse(saved) : INITIAL_BOOKINGS;
   });
 
   const [clients, setClients] = useState<Client[]>(() => {
-    const saved = localStorage.getItem('tbc_clients');
+    const saved = localStorage.getItem('tbc_clients_prod');
     return saved ? JSON.parse(saved) : MOCK_CLIENTS;
   });
 
   const [boats, setBoats] = useState<Lancha[]>(() => {
-    const saved = localStorage.getItem('tbc_boats');
+    const saved = localStorage.getItem('tbc_boats_prod');
     return saved ? JSON.parse(saved) : INITIAL_LANCHAS;
   });
 
   const [guides, setGuides] = useState<Guia[]>(() => {
-    const saved = localStorage.getItem('tbc_guides');
+    const saved = localStorage.getItem('tbc_guides_prod');
     return saved ? JSON.parse(saved) : INITIAL_GUIAS;
   });
 
   const [tours, setTours] = useState<Tour[]>(() => {
-    const saved = localStorage.getItem('tbc_tours');
+    const saved = localStorage.getItem('tbc_tours_prod');
     return saved ? JSON.parse(saved) : INITIAL_TOURS;
   });
 
@@ -204,23 +204,23 @@ export default function InteractivePrototype() {
 
   // Sync to local storage
   useEffect(() => {
-    localStorage.setItem('tbc_bookings', JSON.stringify(bookings));
+    localStorage.setItem('tbc_bookings_prod', JSON.stringify(bookings));
   }, [bookings]);
 
   useEffect(() => {
-    localStorage.setItem('tbc_clients', JSON.stringify(clients));
+    localStorage.setItem('tbc_clients_prod', JSON.stringify(clients));
   }, [clients]);
 
   useEffect(() => {
-    localStorage.setItem('tbc_boats', JSON.stringify(boats));
+    localStorage.setItem('tbc_boats_prod', JSON.stringify(boats));
   }, [boats]);
 
   useEffect(() => {
-    localStorage.setItem('tbc_guides', JSON.stringify(guides));
+    localStorage.setItem('tbc_guides_prod', JSON.stringify(guides));
   }, [guides]);
 
   useEffect(() => {
-    localStorage.setItem('tbc_tours', JSON.stringify(tours));
+    localStorage.setItem('tbc_tours_prod', JSON.stringify(tours));
   }, [tours]);
 
   // Sync and Auto-Seed to Supabase if configured with connection diagnostics
@@ -435,7 +435,16 @@ export default function InteractivePrototype() {
 
   // Selected tour details for form
   const selectedTour = useMemo(() => {
-    return tours.find(t => t.id === selectedTourId) || tours[0] || INITIAL_TOURS[0];
+    return tours.find(t => t.id === selectedTourId) || tours[0] || {
+      id: 'no-tour',
+      nombre: 'No hay tours disponibles',
+      precioAdulto: 0,
+      precioNino: 0,
+      capacidadMax: 100,
+      descripcion: '',
+      duracion: '',
+      imagen: ''
+    };
   }, [selectedTourId, tours]);
 
   // Cost calculations
@@ -1219,7 +1228,16 @@ export default function InteractivePrototype() {
     const phone = selectedExistingClient ? selectedExistingClient.telefono : clientPhone;
     const email = selectedExistingClient ? selectedExistingClient.email : clientEmail;
 
-    const tour = tours.find(t => t.id === manualTourId) || tours[0] || INITIAL_TOURS[0];
+    const tour = tours.find(t => t.id === manualTourId) || tours[0] || {
+      id: 'no-tour',
+      nombre: 'No hay tours disponibles',
+      precioAdulto: 0,
+      precioNino: 0,
+      capacidadMax: 100,
+      descripcion: '',
+      duracion: '',
+      imagen: ''
+    };
     const total = (manualAdults * tour.precioAdulto) + (manualKids * tour.precioNino);
 
     // Conflict Check
@@ -3769,7 +3787,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           <div key={b.id} className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between text-xs hover:bg-slate-100 transition-colors">
                             <div>
                               <span className="font-mono font-bold text-slate-900">{b.id}</span> - <span className="font-bold text-slate-700">{b.nombreCliente}</span>
-                              <div className="text-[10px] text-slate-400 mt-0.5">{INITIAL_TOURS.find(t => t.id === b.tourId)?.nombre} | {b.fechaTour}</div>
+                              <div className="text-[10px] text-slate-400 mt-0.5">{tours.find(t => t.id === b.tourId)?.nombre || 'Tour no especificado'} | {b.fechaTour}</div>
                             </div>
                             <button
                               onClick={() => {
