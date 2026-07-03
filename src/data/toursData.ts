@@ -18,7 +18,7 @@ export const PAYMENT_METHODS = {
   },
   Yappy: {
     metodo: 'Yappy',
-    detalles: 'Directorio Yappy: @travelbocachica\nTeléfono: +507 6999-1234',
+    detalles: 'Directorio Yappy: @travelbocachica\nTeléfono: +507 6215-9610',
     instrucciones: 'Envíe el abono por Yappy y suba la captura de pantalla de la confirmación de pago mostrando la referencia.'
   },
   Efectivo: {

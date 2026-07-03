@@ -16,7 +16,7 @@ export default function App() {
                 <img 
                   src={import.meta.env.VITE_LOGO_URL} 
                   alt="Travel Boca Chica Logo" 
-                  className="h-10 sm:h-12 w-auto rounded-lg object-contain" 
+                  className="h-18 sm:h-20 w-auto rounded-lg object-contain" 
                   referrerPolicy="no-referrer"
                 />
               ) : (
@@ -28,7 +28,7 @@ export default function App() {
                 <h1 className="font-display font-black text-xl sm:text-2xl text-slate-900 tracking-tight leading-none flex items-center gap-2">
                   Travel Boca Chica
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-100 font-mono">
-                    OFICIAL
+                    V1.0
                   </span>
                 </h1>
                 <p className="text-[10px] sm:text-xs text-slate-500 mt-1 font-medium">

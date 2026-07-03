@@ -78,19 +78,6 @@ export default function InteractivePrototype() {
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  // Password reset/recovery states
-  const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
-  const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false);
-  const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
-  const [forgotPasswordStep, setForgotPasswordStep] = useState<'email' | 'code' | 'new_password'>('email');
-  const [forgotPasswordCode, setForgotPasswordCode] = useState('');
-
-  const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
-  const [resetPasswordValue, setResetPasswordValue] = useState('');
-  const [resetPasswordConfirmValue, setResetPasswordConfirmValue] = useState('');
-  const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
-
   // Sub-tabs for each view
   const [clientSubTab, setClientSubTab] = useState<'catalog' | 'booking_form' | 'track' | 'success'>('catalog');
   const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
@@ -187,22 +174,6 @@ export default function InteractivePrototype() {
       window.removeEventListener('online', handleOnline);
       clearInterval(interval);
     };
-  }, []);
-
-  // Listen for Supabase password recovery events
-  useEffect(() => {
-    if (isSupabaseConfigured && supabase) {
-      const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'PASSWORD_RECOVERY') {
-          setShowResetPasswordModal(true);
-          setShowLoginPortal(false);
-          setShowForgotPassword(false);
-        }
-      });
-      return () => {
-        subscription.unsubscribe();
-      };
-    }
   }, []);
 
   // Report period filtering states
@@ -2936,427 +2907,108 @@ CREATE TABLE IF NOT EXISTS public.change_history (
 
             {/* Render Login Portal if requested */}
             {showLoginPortal ? (
-              <div className="max-w-md mx-auto w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xl animate-fade-in my-4 text-xs">
-                {showForgotPassword ? (
-                  // FORGOT PASSWORD / RECOVERY VIEW (STEP-BY-STEP OTP)
-                  <div>
-                    {forgotPasswordStep === 'email' && (
-                      <div>
-                        <div className="text-center mb-6">
-                          <div className="w-12 h-12 bg-amber-50 text-amber-600 border border-amber-200 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <HelpCircle size={20} />
-                          </div>
-                          <h3 className="font-bold text-lg text-slate-950">¿Olvidaste tu contraseña?</h3>
-                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Ingresa tu correo registrado para recibir un código de verificación por correo electrónico.
-                          </p>
-                        </div>
-
-                        {loginError && (
-                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                            <span className="font-medium">{loginError}</span>
-                          </div>
-                        )}
-
-                        <form onSubmit={async (e) => {
-                          e.preventDefault();
-                          setLoginError('');
-                          
-                          if (!forgotPasswordEmail.trim()) {
-                            setLoginError('Por favor, ingresa tu correo electrónico.');
-                            return;
-                          }
-
-                          if (isSupabaseConfigured && supabase) {
-                            setForgotPasswordLoading(true);
-                            try {
-                              const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
-                                redirectTo: window.location.origin
-                              });
-
-                              if (error) {
-                                setLoginError(error.message);
-                              } else {
-                                setForgotPasswordStep('code');
-                                showToast('Código de recuperación enviado. Revisa tu correo.', 'success');
-                              }
-                            } catch (err: any) {
-                              console.error('Error reset password:', err);
-                              setLoginError('Ocurrió un error inesperado al enviar el correo.');
-                            } finally {
-                              setForgotPasswordLoading(false);
-                            }
-                          } else {
-                            setLoginError('Supabase no está configurado. Configure las variables de entorno para usar esta función.');
-                          }
-                        }} className="flex flex-col gap-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
-                            <input 
-                              type="email" 
-                              placeholder="usuario@dominio.com"
-                              value={forgotPasswordEmail}
-                              onChange={(e) => setForgotPasswordEmail(e.target.value)}
-                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                              required
-                            />
-                          </div>
-
-                          <button
-                            type="submit"
-                            disabled={forgotPasswordLoading}
-                            className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
-                          >
-                            <FileText size={14} />
-                            {forgotPasswordLoading ? 'Enviando código...' : 'Enviar código de recuperación'}
-                          </button>
-                        </form>
-                      </div>
-                    )}
-
-                    {forgotPasswordStep === 'code' && (
-                      <div>
-                        <div className="text-center mb-6">
-                          <div className="w-12 h-12 bg-blue-50 text-blue-600 border border-blue-200 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <Lock size={20} />
-                          </div>
-                          <h3 className="font-bold text-lg text-slate-950 font-sans">Verifica tu correo</h3>
-                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Hemos enviado un código de recuperación a <strong className="text-slate-800">{forgotPasswordEmail}</strong>. 
-                            Por favor, ingresa el código de 6 dígitos que recibiste.
-                          </p>
-                        </div>
-
-                        {loginError && (
-                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                            <span className="font-medium">{loginError}</span>
-                          </div>
-                        )}
-
-                        <form onSubmit={async (e) => {
-                          e.preventDefault();
-                          setLoginError('');
-
-                          if (!forgotPasswordCode.trim() || forgotPasswordCode.trim().length < 6) {
-                            setLoginError('Por favor, ingresa el código de 6 dígitos completo.');
-                            return;
-                          }
-
-                          if (isSupabaseConfigured && supabase) {
-                            setForgotPasswordLoading(true);
-                            try {
-                              const { data, error } = await supabase.auth.verifyOtp({
-                                email: forgotPasswordEmail.trim(),
-                                token: forgotPasswordCode.trim(),
-                                type: 'recovery'
-                              });
-
-                              if (error) {
-                                setLoginError(error.message === 'Token has expired' || error.message.includes('invalid') ? 'El código ingresado es incorrecto o ha expirado. Por favor, solicite uno nuevo o inténtelo de nuevo.' : error.message);
-                              } else if (data.session) {
-                                setForgotPasswordStep('new_password');
-                                showToast('Código verificado con éxito. Establece tu nueva contraseña.', 'success');
-                              } else {
-                                setLoginError('Ocurrió un error inesperado al verificar el código.');
-                              }
-                            } catch (err: any) {
-                              console.error('Error verifying recovery code:', err);
-                              setLoginError('Ocurrió un error inesperado al verificar el código.');
-                            } finally {
-                              setForgotPasswordLoading(false);
-                            }
-                          } else {
-                            setLoginError('Supabase no está configurado.');
-                          }
-                        }} className="flex flex-col gap-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Código de 6 dígitos</label>
-                            <input 
-                              type="text" 
-                              maxLength={6}
-                              placeholder="000000"
-                              value={forgotPasswordCode}
-                              onChange={(e) => setForgotPasswordCode(e.target.value.replace(/\D/g, ''))}
-                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-center tracking-widest text-lg font-bold text-slate-800 font-mono"
-                              required
-                            />
-                          </div>
-
-                          <button
-                            type="submit"
-                            disabled={forgotPasswordLoading}
-                            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
-                          >
-                            <Check size={14} />
-                            {forgotPasswordLoading ? 'Verificando código...' : 'Verificar código'}
-                          </button>
-                        </form>
-
-                        <div className="mt-4 text-center">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              setLoginError('');
-                              setForgotPasswordLoading(true);
-                              try {
-                                const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
-                                  redirectTo: window.location.origin
-                                });
-                                if (error) {
-                                  setLoginError(error.message);
-                                } else {
-                                  showToast('Hemos reenviado el código a tu correo.', 'info');
-                                }
-                              } catch (err) {
-                                setLoginError('Error al reenviar el código.');
-                              } finally {
-                                setForgotPasswordLoading(false);
-                              }
-                            }}
-                            className="text-blue-600 hover:text-blue-800 font-bold transition-colors text-xs"
-                          >
-                            ¿No recibiste el código? Reenviar código
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {forgotPasswordStep === 'new_password' && (
-                      <div>
-                        <div className="text-center mb-6">
-                          <div className="w-12 h-12 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <Unlock size={20} />
-                          </div>
-                          <h3 className="font-bold text-lg text-slate-950 font-sans">Establecer nueva contraseña</h3>
-                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Por favor, ingresa tu nueva contraseña de acceso.
-                          </p>
-                        </div>
-
-                        {loginError && (
-                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                            <span className="font-medium">{loginError}</span>
-                          </div>
-                        )}
-
-                        <form onSubmit={async (e) => {
-                          e.preventDefault();
-                          setLoginError('');
-
-                          if (resetPasswordValue !== resetPasswordConfirmValue) {
-                            setLoginError('Las contraseñas no coinciden.');
-                            return;
-                          }
-
-                          if (resetPasswordValue.length < 6) {
-                            setLoginError('La contraseña debe tener al menos 6 caracteres.');
-                            return;
-                          }
-
-                          if (isSupabaseConfigured && supabase) {
-                            setForgotPasswordLoading(true);
-                            try {
-                              const { error } = await supabase.auth.updateUser({
-                                password: resetPasswordValue
-                              });
-
-                              if (error) {
-                                setLoginError(error.message);
-                              } else {
-                                // Sign out to clear any temporary recovery session
-                                await supabase.auth.signOut();
-                                setForgotPasswordStep('email');
-                                setForgotPasswordCode('');
-                                setForgotPasswordEmail('');
-                                setResetPasswordValue('');
-                                setResetPasswordConfirmValue('');
-                                setShowForgotPassword(false);
-                                showToast('Contraseña actualizada con éxito. Por favor inicia sesión.', 'success');
-                              }
-                            } catch (err: any) {
-                              console.error('Error updating password:', err);
-                              setLoginError('Ocurrió un error inesperado al actualizar la contraseña.');
-                            } finally {
-                              setForgotPasswordLoading(false);
-                            }
-                          } else {
-                            setLoginError('Supabase no está configurado.');
-                          }
-                        }} className="flex flex-col gap-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Nueva Contraseña</label>
-                            <input 
-                              type="password" 
-                              placeholder="Mínimo 6 caracteres"
-                              value={resetPasswordValue}
-                              onChange={(e) => setResetPasswordValue(e.target.value)}
-                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                              required
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmar Contraseña</label>
-                            <input 
-                              type="password" 
-                              placeholder="Mínimo 6 caracteres"
-                              value={resetPasswordConfirmValue}
-                              onChange={(e) => setResetPasswordConfirmValue(e.target.value)}
-                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                              required
-                            />
-                          </div>
-
-                          <button
-                            type="submit"
-                            disabled={forgotPasswordLoading}
-                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
-                          >
-                            <Check size={14} />
-                            {forgotPasswordLoading ? 'Actualizando...' : 'Guardar nueva contraseña'}
-                          </button>
-                        </form>
-                      </div>
-                    )}
-
-                    <div className="flex flex-col gap-2 mt-4 text-center border-t border-slate-100 pt-4">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowForgotPassword(false);
-                          setLoginError('');
-                          setForgotPasswordSuccess(false);
-                          setForgotPasswordStep('email');
-                          setForgotPasswordCode('');
-                        }}
-                        className="text-slate-600 hover:text-slate-900 text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        ← Regresar al inicio de sesión
-                      </button>
-                    </div>
+              <div className="max-w-md mx-auto w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xl animate-fade-in my-4">
+                <div className="text-center mb-6">
+                  <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-700 mb-3 border border-slate-200">
+                    <Lock size={20} />
                   </div>
-                ) : (
-                  // STANDARD LOGIN VIEW
-                  <div>
-                    <div className="text-center mb-6">
-                      <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-700 mb-3 border border-slate-200">
-                        <Lock size={20} />
-                      </div>
-                      <h3 className="font-bold text-xl text-slate-950">Acceso de Personal</h3>
-                      <p className="text-xs text-slate-500 mt-1">Ingresa tus credenciales autorizadas de Travel Boca Chica</p>
-                    </div>
+                  <h3 className="font-bold text-xl text-slate-950">Acceso de Personal</h3>
+                  <p className="text-xs text-slate-500 mt-1">Ingresa tus credenciales autorizadas de Travel Boca Chica</p>
+                </div>
 
-                    {loginError && (
-                      <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                        <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                        <span className="font-medium">{loginError}</span>
-                      </div>
-                    )}
-
-                    <form onSubmit={async (e) => {
-                      e.preventDefault();
-                      setLoginError('');
-
-                      if (isSupabaseConfigured && supabase) {
-                        try {
-                          const { data, error } = await supabase.auth.signInWithPassword({
-                            email: loginEmail,
-                            password: loginPassword
-                          });
-
-                          if (error) {
-                            let msg = error.message;
-                            if (msg.toLowerCase().includes('invalid login credentials') || msg.toLowerCase().includes('credentials') || msg.toLowerCase().includes('not found')) {
-                              msg = 'El correo electrónico o la contraseña son incorrectos.';
-                            } else if (msg.toLowerCase().includes('email not confirmed')) {
-                              msg = 'Por favor confirme su correo electrónico antes de iniciar sesión.';
-                            } else {
-                              msg = 'No se pudo iniciar sesión. Por favor verifique sus datos.';
-                            }
-                            setLoginError(msg);
-                            return;
-                          }
-
-                          if (data.user) {
-                            const emailLower = loginEmail.toLowerCase();
-                            if (emailLower.includes('admin') || data.user.user_metadata?.role === 'administrador') {
-                              setPersona('administrador');
-                              setAdminSubTab('dashboard');
-                            } else {
-                              setPersona('operador');
-                              setOperatorSubTab('dashboard');
-                            }
-                            setShowLoginPortal(false);
-                            showToast('Sesión iniciada correctamente.', 'success');
-                          }
-                        } catch (err: any) {
-                          console.error('Error in login auth:', err);
-                          setLoginError('Ocurrió un error inesperado al iniciar sesión.');
-                        }
-                      } else {
-                        setLoginError('Supabase no está configurado. Por favor, configure las variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en AI Studio Secrets.');
-                      }
-                    }} className="flex flex-col gap-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
-                        <input 
-                          type="email" 
-                          placeholder="usuario@dominio.com"
-                          value={loginEmail}
-                          onChange={(e) => setLoginEmail(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <div className="flex justify-between items-center mb-1">
-                          <label className="block text-xs font-semibold text-slate-600">Contraseña</label>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowForgotPassword(true);
-                              setLoginError('');
-                              setForgotPasswordEmail(loginEmail); // Pre-fill with entered email if any
-                            }}
-                            className="text-[11px] text-slate-500 hover:text-slate-900 hover:underline font-bold transition-colors cursor-pointer"
-                          >
-                            ¿Olvidaste tu contraseña?
-                          </button>
-                        </div>
-                        <input 
-                          type="password" 
-                          placeholder="••••••••"
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                          required
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
-                      >
-                        <Unlock size={14} />
-                        Iniciar Sesión
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowLoginPortal(false);
-                          setLoginError('');
-                        }}
-                        className="text-center text-slate-500 hover:text-slate-800 text-xs font-semibold mt-2 cursor-pointer"
-                      >
-                        Cancelar y Volver
-                      </button>
-                    </form>
+                {loginError && (
+                  <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span className="font-medium">{loginError}</span>
                   </div>
                 )}
+
+                <form onSubmit={async (e) => {
+                  e.preventDefault();
+                  setLoginError('');
+
+                  if (isSupabaseConfigured && supabase) {
+                    try {
+                      const { data, error } = await supabase.auth.signInWithPassword({
+                        email: loginEmail,
+                        password: loginPassword
+                      });
+
+                      if (error) {
+                        let msg = error.message;
+                        if (msg.toLowerCase().includes('invalid login credentials') || msg.toLowerCase().includes('credentials') || msg.toLowerCase().includes('not found')) {
+                          msg = 'El correo electrónico o la contraseña son incorrectos.';
+                        } else if (msg.toLowerCase().includes('email not confirmed')) {
+                          msg = 'Por favor confirme su correo electrónico antes de iniciar sesión.';
+                        } else {
+                          msg = 'No se pudo iniciar sesión. Por favor verifique sus datos.';
+                        }
+                        setLoginError(msg);
+                        return;
+                      }
+
+                      if (data.user) {
+                        const emailLower = loginEmail.toLowerCase();
+                        if (emailLower.includes('admin') || data.user.user_metadata?.role === 'administrador') {
+                          setPersona('administrador');
+                          setAdminSubTab('dashboard');
+                        } else {
+                          setPersona('operador');
+                          setOperatorSubTab('dashboard');
+                        }
+                        setShowLoginPortal(false);
+                        showToast('Sesión iniciada correctamente.', 'success');
+                      }
+                    } catch (err: any) {
+                      console.error('Error in login auth:', err);
+                      setLoginError('Ocurrió un error inesperado al iniciar sesión.');
+                    }
+                  } else {
+                    setLoginError('Supabase no está configurado. Por favor, configure las variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en AI Studio Secrets.');
+                  }
+                }} className="flex flex-col gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
+                    <input 
+                      type="email" 
+                      placeholder="usuario@dominio.com"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Contraseña</label>
+                    <input 
+                      type="password" 
+                      placeholder="••••••••"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <Unlock size={14} />
+                    Iniciar Sesión
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLoginPortal(false);
+                      setLoginError('');
+                    }}
+                    className="text-center text-slate-500 hover:text-slate-800 text-xs font-semibold mt-2"
+                  >
+                    Cancelar y Volver
+                  </button>
+                </form>
               </div>
             ) : (
               <>
@@ -7479,137 +7131,6 @@ CREATE TABLE IF NOT EXISTS public.change_history (
             </div>
           );
         })()}
-
-        {/* ========================================================================= */}
-        {/* RESTABLECER CONTRASEÑA MODAL (RECOVERY FLOW) */}
-        {/* ========================================================================= */}
-        {showResetPasswordModal && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto animate-fade-in" id="reset-password-modal-overlay">
-            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden flex flex-col my-8 animate-scale-in text-xs">
-              {/* Modal Header */}
-              <div className="bg-slate-950 text-white p-4 flex justify-between items-center">
-                <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px]">
-                  <Unlock className="text-amber-400" size={16} />
-                  <span>Restablecer Contraseña</span>
-                </div>
-                <button 
-                  onClick={async () => {
-                    if (isSupabaseConfigured && supabase) {
-                      await supabase.auth.signOut();
-                    }
-                    setShowResetPasswordModal(false);
-                  }}
-                  className="p-1 hover:bg-white/10 rounded-full text-slate-300 transition-colors cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Modal Body */}
-              <form onSubmit={async (e) => {
-                e.preventDefault();
-                setLoginError('');
-
-                if (resetPasswordValue !== resetPasswordConfirmValue) {
-                  setLoginError('Las contraseñas no coinciden.');
-                  return;
-                }
-
-                if (resetPasswordValue.length < 6) {
-                  setLoginError('La contraseña debe tener al menos 6 caracteres.');
-                  return;
-                }
-
-                if (isSupabaseConfigured && supabase) {
-                  setResetPasswordLoading(true);
-                  try {
-                    const { error } = await supabase.auth.updateUser({
-                      password: resetPasswordValue
-                    });
-
-                    if (error) {
-                      setLoginError(error.message);
-                    } else {
-                      // Sign out to enforce logging in with the brand new password
-                      await supabase.auth.signOut();
-                      setShowResetPasswordModal(false);
-                      setResetPasswordValue('');
-                      setResetPasswordConfirmValue('');
-                      showToast('Contraseña restablecida con éxito. Inicia sesión con tus nuevas credenciales.', 'success');
-                      setShowLoginPortal(true);
-                      setShowForgotPassword(false);
-                    }
-                  } catch (err: any) {
-                    console.error('Error updating password:', err);
-                    setLoginError('Ocurrió un error inesperado al actualizar la contraseña.');
-                  } finally {
-                    setResetPasswordLoading(false);
-                  }
-                } else {
-                  setLoginError('Supabase no está configurado.');
-                }
-              }} className="p-6 flex flex-col gap-4">
-                <p className="text-slate-600 leading-relaxed">
-                  Estás a un paso de recuperar el acceso. Ingresa tu nueva contraseña a continuación.
-                </p>
-
-                {loginError && (
-                  <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs flex gap-1.5 items-start">
-                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                    <span className="font-medium">{loginError}</span>
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nueva Contraseña</label>
-                  <input 
-                    type="password" 
-                    placeholder="Mínimo 6 caracteres"
-                    value={resetPasswordValue}
-                    onChange={(e) => setResetPasswordValue(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmar Nueva Contraseña</label>
-                  <input 
-                    type="password" 
-                    placeholder="Repite la contraseña"
-                    value={resetPasswordConfirmValue}
-                    onChange={(e) => setResetPasswordConfirmValue(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                    required
-                  />
-                </div>
-
-                <div className="flex gap-2 mt-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (isSupabaseConfigured && supabase) {
-                        await supabase.auth.signOut();
-                      }
-                      setShowResetPasswordModal(false);
-                    }}
-                    className="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg transition-colors cursor-pointer text-xs"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={resetPasswordLoading}
-                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow cursor-pointer text-xs"
-                  >
-                    <Check size={14} />
-                    {resetPasswordLoading ? 'Guardando...' : 'Establecer Contraseña'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
 
         {/* ========================================================================= */}
         {/* REGISTRAR ABONO / PAGO MANUAL MODAL */}
