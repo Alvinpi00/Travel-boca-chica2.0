@@ -775,53 +775,54 @@ export default function InteractivePrototype() {
     const booking = bookings.find(b => b.id === bookingId);
     if (!booking) return;
 
-    const confirmSettle = window.confirm(
-      `¿Está seguro de que desea registrar el pago completo (saldado) para la reserva ${bookingId}?\nEl saldo pendiente de $${booking.saldoPendiente.toFixed(2)} se marcará como pagado (Abono total: $${booking.costoTotal.toFixed(2)}).`
+    showConfirm(
+      'Registrar Pago Completo',
+      `¿Está seguro de que desea registrar el pago completo (saldado) para la reserva ${bookingId}? El saldo pendiente de $${booking.saldoPendiente.toFixed(2)} se marcará como pagado (Abono total: $${booking.costoTotal.toFixed(2)}).`,
+      async () => {
+        const timestamp = new Date().toISOString();
+        
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase
+              .from('bookings')
+              .update({
+                abono: booking.costoTotal,
+                saldo_pendiente: 0
+              })
+              .eq('id', bookingId);
+            if (error) throw error;
+          } catch (err) {
+            console.error('Error liquidando saldo en Supabase:', err);
+            showToast('Error de conexión al guardar los datos del pago.', 'error');
+            return;
+          }
+        }
+
+        setBookings(prev => prev.map(b => {
+          if (b.id === bookingId) {
+            return {
+              ...b,
+              abono: b.costoTotal,
+              saldoPendiente: 0,
+              historialCambios: [
+                ...(b.historialCambios || []),
+                {
+                  fecha: timestamp,
+                  usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)',
+                  accion: `Se registró el PAGO COMPLETO (Saldado). El saldo pendiente de $${b.saldoPendiente.toFixed(2)} fue cancelado por completo.`
+                }
+              ]
+            };
+          }
+          return b;
+        }));
+
+        showToast(`¡Pago completo registrado con éxito para la reserva ${bookingId}!`, 'success');
+        if (trackedBooking?.id === bookingId) {
+          setTrackedBooking(prev => prev ? { ...prev, abono: prev.costoTotal, saldoPendiente: 0 } : null);
+        }
+      }
     );
-    if (!confirmSettle) return;
-
-    const timestamp = new Date().toISOString();
-    
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { error } = await supabase
-          .from('bookings')
-          .update({
-            abono: booking.costoTotal,
-            saldo_pendiente: 0
-          })
-          .eq('id', bookingId);
-        if (error) throw error;
-      } catch (err) {
-        console.error('Error liquidando saldo en Supabase:', err);
-        showToast('Error de conexión al guardar los datos del pago.', 'error');
-        return;
-      }
-    }
-
-    setBookings(prev => prev.map(b => {
-      if (b.id === bookingId) {
-        return {
-          ...b,
-          abono: b.costoTotal,
-          saldoPendiente: 0,
-          historialCambios: [
-            ...(b.historialCambios || []),
-            {
-              fecha: timestamp,
-              usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)',
-              accion: `Se registró el PAGO COMPLETO (Saldado). El saldo pendiente de $${b.saldoPendiente.toFixed(2)} fue cancelado por completo.`
-            }
-          ]
-        };
-      }
-      return b;
-    }));
-
-    showToast(`¡Pago completo registrado con éxito para la reserva ${bookingId}!`, 'success');
-    if (trackedBooking?.id === bookingId) {
-      setTrackedBooking(prev => prev ? { ...prev, abono: prev.costoTotal, saldoPendiente: 0 } : null);
-    }
   };
 
 
@@ -6692,6 +6693,67 @@ CREATE TABLE IF NOT EXISTS public.change_history (
               >
                 ✕
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* LIGHTBOX FOR RECEIPT / SCREENSHOT PREVIEW */}
+        {/* ========================================================================= */}
+        {lightboxUrl && (
+          <div className="fixed inset-0 bg-slate-900/85 backdrop-blur-md z-[120] flex flex-col items-center justify-center p-4 animate-fade-in" id="lightbox-overlay">
+            <div className="bg-slate-950 text-white rounded-2xl shadow-2xl border border-slate-800 max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scale-in">
+              <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-900">
+                <div className="flex items-center gap-2">
+                  <FileText className="text-indigo-400" size={18} />
+                  <span className="font-bold text-sm text-slate-100 truncate max-w-[250px] sm:max-w-md">{lightboxTitle || 'Comprobante de Pago'}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={lightboxUrl}
+                    download={lightboxTitle || 'comprobante.png'}
+                    className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-200 transition-colors cursor-pointer flex items-center gap-1 text-xs font-bold"
+                    title="Descargar archivo"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Download size={15} />
+                    <span className="hidden sm:inline">Descargar</span>
+                  </a>
+                  <button
+                    onClick={() => setLightboxUrl(null)}
+                    className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+              <div className="p-6 flex-1 overflow-auto flex items-center justify-center bg-slate-900/50">
+                {lightboxUrl.startsWith('data:application/pdf') || lightboxUrl.endsWith('.pdf') ? (
+                  <div className="w-full h-[60vh] flex flex-col items-center justify-center gap-4">
+                    <FileText size={48} className="text-indigo-400 animate-bounce" />
+                    <p className="text-sm text-slate-300 text-center max-w-md">
+                      El comprobante está guardado en formato PDF. Puede descargarlo directamente para verlo o abrirlo en una nueva ventana.
+                    </p>
+                    <a
+                      href={lightboxUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-2 cursor-pointer"
+                    >
+                      <Eye size={14} />
+                      Abrir PDF en nueva pestaña
+                    </a>
+                  </div>
+                ) : (
+                  <img
+                    src={lightboxUrl}
+                    alt={lightboxTitle || 'Comprobante'}
+                    className="max-h-[65vh] max-w-full object-contain rounded-lg border border-slate-800 shadow-2xl"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+              </div>
             </div>
           </div>
         )}
