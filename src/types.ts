@@ -52,6 +52,10 @@ export interface Booking {
   telefonoCliente: string;
   emailCliente?: string;
   tourId: string;
+  isCustom?: boolean;
+  customTourName?: string;
+  customPrecioAdulto?: number;
+  customPrecioNino?: number;
   fechaTour: string;
   horaSalida: string;
   cantidadAdultos: number;

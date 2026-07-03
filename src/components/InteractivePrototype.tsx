@@ -13,7 +13,7 @@ import {
   Search, Plus, Upload, Eye, RefreshCw, BarChart3,
   LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
   Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
-  Database, Copy, X, Server, HelpCircle, Check, WifiOff, ChevronDown
+  Database, Copy, X, Server, HelpCircle, Check, WifiOff, ChevronDown, Download
 } from 'lucide-react';
 
 export default function InteractivePrototype() {
@@ -42,6 +42,31 @@ export default function InteractivePrototype() {
     const saved = localStorage.getItem('tbc_tours_prod');
     return saved ? JSON.parse(saved) : INITIAL_TOURS;
   });
+
+  const getTourForBooking = (b: Booking): Tour => {
+    if (b.isCustom) {
+      return {
+        id: b.tourId,
+        nombre: b.customTourName || 'Tour Personalizado',
+        descripcion: 'Tour diseñado a la medida del cliente.',
+        duracion: 'Personalizada',
+        precioAdulto: b.customPrecioAdulto || 0,
+        precioNino: b.customPrecioNino || 0,
+        capacidadMax: 100,
+        imagen: ''
+      };
+    }
+    return tours.find(t => t.id === b.tourId) || {
+      id: 'unknown',
+      nombre: 'Tour no especificado',
+      descripcion: '',
+      duracion: '',
+      precioAdulto: 0,
+      precioNino: 0,
+      capacidadMax: 100,
+      imagen: ''
+    };
+  };
 
   // Current persona in simulation
   const [persona, setPersona] = useState<'cliente_invitado' | 'operador' | 'administrador'>('cliente_invitado');
@@ -346,6 +371,10 @@ export default function InteractivePrototype() {
             telefonoCliente: b.telefono_cliente,
             emailCliente: b.email_cliente || undefined,
             tourId: b.tour_id,
+            isCustom: b.is_custom ?? false,
+            customTourName: b.custom_tour_name || undefined,
+            customPrecioAdulto: b.custom_precio_adulto ? Number(b.custom_precio_adulto) : undefined,
+            customPrecioNino: b.custom_precio_nino ? Number(b.custom_precio_nino) : undefined,
             fechaTour: b.fecha_tour,
             horaSalida: b.hora_salida,
             cantidadAdultos: Number(b.cantidad_adultos ?? 1),
@@ -357,9 +386,12 @@ export default function InteractivePrototype() {
             metodoPago: b.metodo_pago as any || 'Yappy',
             comprobanteUrl: b.comprobante_url || undefined,
             comprobanteName: b.comprobante_nombre || undefined,
+            comprobanteType: b.comprobante_tipo || undefined,
             lanchaId: b.lancha_id || undefined,
             guiaId: b.guia_id || undefined,
             mensajeRechazo: b.mensaje_rechazo || undefined,
+            mensajeConfirmacion: b.mensaje_confirmacion || undefined,
+            notasEspeciales: b.notas_especiales || undefined,
             fechaCreacion: b.created_at || new Date().toISOString(),
             historialCambios: []
           }));
@@ -739,6 +771,59 @@ export default function InteractivePrototype() {
     );
   };
 
+  const handleSettlePendingBalance = async (bookingId: string) => {
+    const booking = bookings.find(b => b.id === bookingId);
+    if (!booking) return;
+
+    const confirmSettle = window.confirm(
+      `¿Está seguro de que desea registrar el pago completo (saldado) para la reserva ${bookingId}?\nEl saldo pendiente de $${booking.saldoPendiente.toFixed(2)} se marcará como pagado (Abono total: $${booking.costoTotal.toFixed(2)}).`
+    );
+    if (!confirmSettle) return;
+
+    const timestamp = new Date().toISOString();
+    
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('bookings')
+          .update({
+            abono: booking.costoTotal,
+            saldo_pendiente: 0
+          })
+          .eq('id', bookingId);
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error liquidando saldo en Supabase:', err);
+        showToast('Error de conexión al guardar los datos del pago.', 'error');
+        return;
+      }
+    }
+
+    setBookings(prev => prev.map(b => {
+      if (b.id === bookingId) {
+        return {
+          ...b,
+          abono: b.costoTotal,
+          saldoPendiente: 0,
+          historialCambios: [
+            ...(b.historialCambios || []),
+            {
+              fecha: timestamp,
+              usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)',
+              accion: `Se registró el PAGO COMPLETO (Saldado). El saldo pendiente de $${b.saldoPendiente.toFixed(2)} fue cancelado por completo.`
+            }
+          ]
+        };
+      }
+      return b;
+    }));
+
+    showToast(`¡Pago completo registrado con éxito para la reserva ${bookingId}!`, 'success');
+    if (trackedBooking?.id === bookingId) {
+      setTrackedBooking(prev => prev ? { ...prev, abono: prev.costoTotal, saldoPendiente: 0 } : null);
+    }
+  };
+
 
   // --- OPERATOR PERSONA STATE & LOGIC ---
   const [opSearchTerm, setOpSearchTerm] = useState('');
@@ -748,12 +833,23 @@ export default function InteractivePrototype() {
   
   // Manual booking fields
   const [manualTourId, setManualTourId] = useState(() => tours[0]?.id || 'tour-1');
+  const [customTourName, setCustomTourName] = useState('Tour Personalizado Especial');
+  const [customPrecioAdulto, setCustomPrecioAdulto] = useState(45);
+  const [customPrecioNino, setCustomPrecioNino] = useState(25);
   const [manualDate, setManualDate] = useState('2026-07-02');
   const [manualTime, setManualTime] = useState('08:30');
   const [manualAdults, setManualAdults] = useState(2);
   const [manualKids, setManualKids] = useState(0);
   const [manualNotes, setManualNotes] = useState('');
   const [manualPaymentMethod, setManualPaymentMethod] = useState<'ACH' | 'Yappy' | 'Efectivo'>('Efectivo');
+  const [manualReceiptName, setManualReceiptName] = useState('');
+  const [manualReceiptUrl, setManualReceiptUrl] = useState('');
+  const [manualReceiptType, setManualReceiptType] = useState('');
+  const [manualReceiptProgress, setManualReceiptProgress] = useState(false);
+  const [manualBoatId, setManualBoatId] = useState<string>('');
+  const [manualGuideId, setManualGuideId] = useState<string>('');
+  const [manualImmediateConfirm, setManualImmediateConfirm] = useState(false);
+  const [manualAbonoAmount, setManualAbonoAmount] = useState<number>(0);
 
   // Manual client registration fields
   const [newCliName, setNewCliName] = useState('');
@@ -814,7 +910,13 @@ export default function InteractivePrototype() {
         b.telefonoCliente.includes(term)
       );
     }
-    return list;
+
+    // Sort chronologically (upcoming/closest dates first)
+    return [...list].sort((a, b) => {
+      const dateA = a.fechaTour + 'T' + a.horaSalida;
+      const dateB = b.fechaTour + 'T' + b.horaSalida;
+      return dateA.localeCompare(dateB);
+    });
   }, [bookings, opSearchTerm, opStatusFilter]);
 
   // Handle manual client creation or update
@@ -1214,8 +1316,30 @@ export default function InteractivePrototype() {
     );
   };
 
+  // Handle manual booking receipt file upload
+  const handleManualReceiptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setManualReceiptProgress(true);
+    setManualReceiptName(file.name);
+    setManualReceiptType(file.type);
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setManualReceiptUrl(reader.result as string);
+      setManualReceiptProgress(false);
+      showToast(`¡Comprobante "${file.name}" cargado exitosamente!`, 'success');
+    };
+    reader.onerror = () => {
+      setManualReceiptProgress(false);
+      showToast('Error leyendo el archivo de comprobante.', 'error');
+    };
+    reader.readAsDataURL(file);
+  };
+
   // Handle manual booking creation by operator
-  const handleManualBookingSubmit = (e: React.FormEvent) => {
+  const handleManualBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExistingClient && !clientName.trim() && !clientPhone.trim()) {
       showToast('Debe asociar un cliente existente o ingresar datos de un nuevo cliente.', 'error');
@@ -1226,30 +1350,127 @@ export default function InteractivePrototype() {
     const phone = selectedExistingClient ? selectedExistingClient.telefono : clientPhone;
     const email = selectedExistingClient ? selectedExistingClient.email : clientEmail;
 
-    const tour = tours.find(t => t.id === manualTourId) || tours[0] || {
-      id: 'no-tour',
-      nombre: 'No hay tours disponibles',
-      precioAdulto: 0,
-      precioNino: 0,
-      capacidadMax: 100,
-      descripcion: '',
-      duracion: '',
-      imagen: ''
-    };
-    const total = (manualAdults * tour.precioAdulto) + (manualKids * tour.precioNino);
+    let isCustom = false;
+    let tourName = '';
+    let precioA = 0;
+    let precioN = 0;
+    let capMax = 100;
+
+    if (manualTourId === 'custom') {
+      isCustom = true;
+      tourName = customTourName || 'Tour Personalizado';
+      precioA = customPrecioAdulto;
+      precioN = customPrecioNino;
+      capMax = 100;
+    } else {
+      const tour = tours.find(t => t.id === manualTourId) || tours[0] || {
+        id: 'no-tour',
+        nombre: 'No hay tours disponibles',
+        precioAdulto: 0,
+        precioNino: 0,
+        capacidadMax: 100,
+        descripcion: '',
+        duracion: '',
+        imagen: ''
+      };
+      tourName = tour.nombre;
+      precioA = tour.precioAdulto;
+      precioN = tour.precioNino;
+      capMax = tour.capacidadMax;
+    }
+
+    const total = (manualAdults * precioA) + (manualKids * precioN);
 
     // Conflict Check
-    const existingDatePax = bookings
-      .filter(b => b.tourId === manualTourId && b.fechaTour === manualDate && b.estado !== 'cancelada')
-      .reduce((sum, curr) => sum + curr.cantidadAdultos + curr.cantidadNinos, 0);
+    if (!isCustom) {
+      const existingDatePax = bookings
+        .filter(b => b.tourId === manualTourId && b.fechaTour === manualDate && b.estado !== 'cancelada')
+        .reduce((sum, curr) => sum + curr.cantidadAdultos + curr.cantidadNinos, 0);
 
-    const requestedPax = manualAdults + manualKids;
-    if (existingDatePax + requestedPax > tour.capacidadMax) {
-      showToast(`ADVERTENCIA DE SOBREVENTA: Solo quedan ${tour.capacidadMax - existingDatePax} cupos para este tour el ${manualDate}. El grupo actual de ${requestedPax} excede este límite.`, 'error');
-      return;
+      const requestedPax = manualAdults + manualKids;
+      if (existingDatePax + requestedPax > capMax) {
+        showToast(`ADVERTENCIA DE SOBREVENTA: Solo quedan ${capMax - existingDatePax} cupos para este tour el ${manualDate}. El grupo actual de ${requestedPax} excede este límite.`, 'error');
+        return;
+      }
+    }
+
+    // Capacity check for selected boat if boat is assigned
+    if (manualBoatId) {
+      const requestedPax = manualAdults + manualKids;
+      const selectedBoatObj = boats.find(b => b.id === manualBoatId);
+      if (selectedBoatObj && requestedPax > selectedBoatObj.capacidadMax) {
+        showToast(`RECHAZADO: El número de personas (${requestedPax}) excede la capacidad máxima de la lancha "${selectedBoatObj.nombre}" (${selectedBoatObj.capacidadMax} personas).`, 'error');
+        return;
+      }
+    }
+
+    // Check if immediate confirmation requires lancha and guide
+    if (manualImmediateConfirm) {
+      if (!manualBoatId || !manualGuideId) {
+        showToast('Para confirmar de inmediato, debe seleccionar una lancha y un guía/capitán autorizados.', 'warning');
+        return;
+      }
     }
 
     const uniqueId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
+    
+    // Determine details
+    const finalAbono = manualImmediateConfirm ? (manualAbonoAmount || total) : 0;
+    const finalSaldo = manualImmediateConfirm ? Math.max(0, total - finalAbono) : total;
+    const finalEstado = manualImmediateConfirm 
+      ? 'confirmada' 
+      : (manualPaymentMethod === 'Efectivo' ? 'pendiente_pago' : 'pendiente_validacion');
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const basePayload: any = {
+          id: uniqueId,
+          cliente_id: selectedExistingClient?.id || null,
+          nombre_cliente: name,
+          telefono_cliente: phone,
+          email_cliente: email || null,
+          tour_id: manualTourId,
+          fecha_tour: manualDate,
+          hora_salida: manualTime,
+          cantidad_adultos: manualAdults,
+          cantidad_ninos: manualKids,
+          costo_total: total,
+          abono: finalAbono,
+          saldo_pendiente: finalSaldo,
+          estado: finalEstado,
+          metodo_pago: manualPaymentMethod,
+          lancha_id: manualBoatId || null,
+          guia_id: manualGuideId || null,
+          comprobante_url: manualReceiptUrl || null,
+          comprobante_nombre: manualReceiptName || null
+        };
+
+        const { error } = await supabase
+          .from('bookings')
+          .insert({
+            ...basePayload,
+            is_custom: isCustom,
+            custom_tour_name: isCustom ? tourName : null,
+            custom_precio_adulto: isCustom ? precioA : null,
+            custom_precio_nino: isCustom ? precioN : null,
+            comprobante_tipo: manualReceiptType || null,
+            notas_especiales: manualNotes || null
+          });
+
+        if (error) {
+          console.warn('Fallo al insertar con columnas extendidas, reintentando con columnas básicas...', error);
+          const { error: retryError } = await supabase
+            .from('bookings')
+            .insert(basePayload);
+          if (retryError) throw retryError;
+        }
+      } catch (err) {
+        console.error('Error insertando manual booking en Supabase:', err);
+        showToast('Error de conexión al guardar la reserva en la base de datos.', 'error');
+        return;
+      }
+    }
+
     const newBooking: Booking = {
       id: uniqueId,
       clienteId: selectedExistingClient?.id,
@@ -1257,19 +1478,34 @@ export default function InteractivePrototype() {
       telefonoCliente: phone,
       emailCliente: email || undefined,
       tourId: manualTourId,
+      isCustom: isCustom,
+      customTourName: isCustom ? tourName : undefined,
+      customPrecioAdulto: isCustom ? precioA : undefined,
+      customPrecioNino: isCustom ? precioN : undefined,
       fechaTour: manualDate,
       horaSalida: manualTime,
       cantidadAdultos: manualAdults,
       cantidadNinos: manualKids,
       costoTotal: total,
-      abono: 0,
-      saldoPendiente: total,
-      estado: manualPaymentMethod === 'Efectivo' ? 'pendiente_pago' : 'pendiente_validacion',
+      abono: finalAbono,
+      saldoPendiente: finalSaldo,
+      estado: finalEstado as any,
       metodoPago: manualPaymentMethod,
+      lanchaId: manualBoatId || undefined,
+      guiaId: manualGuideId || undefined,
+      comprobanteUrl: manualReceiptUrl || undefined,
+      comprobanteName: manualReceiptName || undefined,
+      comprobanteType: manualReceiptType || undefined,
       notasEspeciales: manualNotes || undefined,
       fechaCreacion: new Date().toISOString(),
       historialCambios: [
-        { fecha: new Date().toISOString(), usuario: 'Carlos Méndez (Operador)', action: 'Reserva manual creada por llamada/WhatsApp.' } as any
+        { 
+          fecha: new Date().toISOString(), 
+          usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)', 
+          action: manualImmediateConfirm 
+            ? `Reserva manual creada y confirmada directamente con abono de $${finalAbono.toFixed(2)} y lancha/guía asignados.`
+            : 'Reserva manual creada por llamada/WhatsApp.' 
+        } as any
       ]
     };
 
@@ -1280,7 +1516,21 @@ export default function InteractivePrototype() {
     setSelectedExistingClient(null);
     setClientName('');
     setClientPhone('');
-    setOperatorSubTab('bookings');
+    setClientEmail('');
+    setManualNotes('');
+    setManualReceiptName('');
+    setManualReceiptUrl('');
+    setManualReceiptType('');
+    setManualBoatId('');
+    setManualGuideId('');
+    setManualImmediateConfirm(false);
+    setManualAbonoAmount(0);
+
+    if (persona === 'administrador') {
+      setAdminSubTab('bookings');
+    } else {
+      setOperatorSubTab('bookings');
+    }
   };
 
 
@@ -1293,6 +1543,10 @@ export default function InteractivePrototype() {
 
   // Invoice view state (available globally for any booking)
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+
+  // Lightbox states for in-app preview of files and transfer screenshots
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxTitle, setLightboxTitle] = useState<string>('');
   
   // Mock communication delivery status
   const [deliveryStatus, setDeliveryStatus] = useState<{
@@ -1528,6 +1782,82 @@ export default function InteractivePrototype() {
     };
   }, [selectedValidationBooking, valBoatId, valGuideId, bookings]);
 
+  // Existing planned trips on the same date and time
+  const existingTrips = useMemo(() => {
+    if (!selectedValidationBooking) return [];
+    
+    const otherConfirmed = bookings.filter(b => 
+      b.id !== selectedValidationBooking.id &&
+      b.estado === 'confirmada' &&
+      b.fechaTour === selectedValidationBooking.fechaTour &&
+      b.horaSalida === selectedValidationBooking.horaSalida &&
+      b.lanchaId
+    );
+
+    const groups: { [lanchaId: string]: { bookings: Booking[], boatId: string, guideId: string } } = {};
+    otherConfirmed.forEach(b => {
+      const lId = b.lanchaId!;
+      if (!groups[lId]) {
+        groups[lId] = {
+          bookings: [],
+          boatId: lId,
+          guideId: b.guiaId || ''
+        };
+      }
+      groups[lId].bookings.push(b);
+    });
+
+    return Object.values(groups).map(g => {
+      const boat = boats.find(b => b.id === g.boatId);
+      const guide = guides.find(gd => gd.id === g.guideId);
+      const totalPax = g.bookings.reduce((sum, b) => sum + b.cantidadAdultos + b.cantidadNinos, 0);
+      return {
+        boatId: g.boatId,
+        guideId: g.guideId,
+        boatName: boat?.nombre || 'Lancha Desconocida',
+        guideName: guide?.nombre || 'Sin Guía',
+        currentPax: totalPax,
+        capacityMax: boat?.capacidadMax || 0,
+        clientNames: g.bookings.map(b => b.nombreCliente).join(', ')
+      };
+    });
+  }, [selectedValidationBooking, bookings, boats, guides]);
+
+  // Compute stats for shared boat group to display in validation screen
+  const isSharingAccolade = useMemo(() => {
+    if (!selectedValidationBooking || !valBoatId) return null;
+    const boat = boats.find(b => b.id === valBoatId);
+    if (!boat) return null;
+    
+    // Find other confirmed bookings with this boat on the same date and time
+    const matchingBookings = bookings.filter(b => 
+      b.id !== selectedValidationBooking.id &&
+      b.estado === 'confirmada' &&
+      b.fechaTour === selectedValidationBooking.fechaTour &&
+      b.horaSalida === selectedValidationBooking.horaSalida &&
+      b.lanchaId === valBoatId
+    );
+    
+    if (matchingBookings.length === 0) return null;
+    
+    const currentPax = matchingBookings.reduce((sum, b) => sum + b.cantidadAdultos + b.cantidadNinos, 0);
+    const currentBookingPax = selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos;
+    const totalPax = currentPax + currentBookingPax;
+    const fits = totalPax <= boat.capacidadMax;
+    const guideMatches = valGuideId && matchingBookings.some(b => b.guiaId === valGuideId);
+    
+    return {
+      fits,
+      currentPax,
+      totalPax,
+      capacityMax: boat.capacidadMax,
+      guideMatches,
+      boatName: boat.nombre,
+      matchingCount: matchingBookings.length,
+      clientNames: matchingBookings.map(b => b.nombreCliente).join(', ')
+    };
+  }, [selectedValidationBooking, valBoatId, valGuideId, bookings, boats]);
+
   // Handle validating and confirming booking
   const handleConfirmValidation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1537,7 +1867,35 @@ export default function InteractivePrototype() {
       return;
     }
 
-    if (resourceConflicts.boatConflict || resourceConflicts.guideConflict) {
+    const totalPax = selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos;
+    const selectedBoat = boats.find(b => b.id === valBoatId);
+    if (selectedBoat && totalPax > selectedBoat.capacidadMax) {
+      showToast(`RECHAZADO POR LOGÍSTICA: El número total de personas (${totalPax}) excede la capacidad máxima de la lancha "${selectedBoat.nombre}" (${selectedBoat.capacidadMax} personas). Asigne una lancha con mayor capacidad.`, 'error');
+      return;
+    }
+
+    let isRealConflict = resourceConflicts.boatConflict || resourceConflicts.guideConflict;
+
+    // Bypass conflict warning if this is a valid Group Share (same boat, same guide, same date and time, and fits within maximum capacity)
+    if (isRealConflict && valBoatId && valGuideId && selectedBoat) {
+      const matchingSharedBookings = bookings.filter(b => 
+        b.id !== selectedValidationBooking.id &&
+        b.estado === 'confirmada' &&
+        b.fechaTour === selectedValidationBooking.fechaTour &&
+        b.horaSalida === selectedValidationBooking.horaSalida &&
+        b.lanchaId === valBoatId &&
+        b.guiaId === valGuideId
+      );
+      
+      if (matchingSharedBookings.length > 0) {
+        const currentPax = matchingSharedBookings.reduce((sum, b) => sum + b.cantidadAdultos + b.cantidadNinos, 0);
+        if (currentPax + totalPax <= selectedBoat.capacidadMax) {
+          isRealConflict = false; // It is an authorized group share!
+        }
+      }
+    }
+
+    if (isRealConflict) {
       const force = window.confirm('ADVERTENCIA CRÍTICA DE DUPLICIDAD LOGÍSTICA:\nEl recurso seleccionado (Lancha o Guía) ya está asignado a otra reserva CONFIRMADA en la misma fecha.\n\n¿Desea forzar la reserva asumiendo el riesgo de overbooking?');
       if (!force) return;
     }
@@ -1547,19 +1905,30 @@ export default function InteractivePrototype() {
 
     if (isSupabaseConfigured && supabase) {
       try {
+        const basePayload: any = {
+          estado: 'confirmada',
+          abono: valAbono,
+          saldo_pendiente: Math.max(0, selectedValidationBooking.costoTotal - valAbono),
+          lancha_id: valBoatId,
+          guia_id: valGuideId
+        };
+
         const { error } = await supabase
           .from('bookings')
           .update({
-            estado: 'confirmada',
-            abono: valAbono,
-            saldo_pendiente: Math.max(0, selectedValidationBooking.costoTotal - valAbono),
-            lancha_id: valBoatId,
-            guia_id: valGuideId,
+            ...basePayload,
             mensaje_confirmacion: valMessage || null
           })
           .eq('id', selectedValidationBooking.id);
 
-        if (error) throw error;
+        if (error) {
+          console.warn('Fallo al actualizar con mensaje_confirmacion, reintentando con columnas básicas...', error);
+          const { error: retryError } = await supabase
+            .from('bookings')
+            .update(basePayload)
+            .eq('id', selectedValidationBooking.id);
+          if (retryError) throw retryError;
+        }
       } catch (err) {
         console.error('Error confirmando validacion en Supabase:', err);
         showToast('Error de conexión al guardar los datos de validación.', 'error');
@@ -1693,11 +2062,11 @@ export default function InteractivePrototype() {
     const pendingValidationCount = filteredBookings.filter(b => b.estado === 'pendiente_validacion').length;
     const pendingCollectAmount = filteredBookings.filter(b => b.estado === 'confirmada').reduce((sum, curr) => sum + curr.saldoPendiente, 0);
 
-    // Sales by day histogram
+    // Sales by day histogram (recaudado / abonos reales)
     const salesByDate: { [key: string]: number } = {};
     filteredBookings.forEach(b => {
       const date = b.fechaTour;
-      salesByDate[date] = (salesByDate[date] || 0) + b.costoTotal;
+      salesByDate[date] = (salesByDate[date] || 0) + b.abono;
     });
 
     // Tours popularity
@@ -3095,6 +3464,29 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                               )}
                             </td>
                             <td className="p-2.5 text-center flex items-center justify-center gap-0.5">
+                              {b.comprobanteUrl && (
+                                <button
+                                  onClick={() => {
+                                    setLightboxUrl(b.comprobanteUrl!);
+                                    setLightboxTitle(b.comprobanteName || `Comprobante-${b.id}`);
+                                  }}
+                                  className="p-1.5 hover:bg-indigo-50 rounded-lg text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
+                                  title="Ver Comprobante de Transferencia"
+                                  id={`btn-view-receipt-${b.id}`}
+                                >
+                                  <Eye size={13} />
+                                </button>
+                              )}
+                              {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                <button
+                                  onClick={() => handleSettlePendingBalance(b.id)}
+                                  className="p-1.5 hover:bg-emerald-50 rounded-lg text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                                  title="Registrar Pago Completo (Liquidar)"
+                                  id={`btn-settle-${b.id}`}
+                                >
+                                  <DollarSign size={13} />
+                                </button>
+                              )}
                               <button
                                 onClick={() => setInvoiceBooking(b)}
                                 className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
@@ -3190,84 +3582,150 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50">
-                      {opFilteredBookings.map(b => {
-                        const tour = tours.find(t => t.id === b.tourId);
-                        return (
-                          <tr key={b.id} className="hover:bg-slate-50">
-                            <td className="p-3 font-mono font-bold text-slate-900">{b.id}</td>
-                            <td className="p-3">
-                              <span className="font-bold text-slate-800">{b.nombreCliente}</span>
-                              <div className="text-slate-400 mt-0.5">{b.telefonoCliente}</div>
-                            </td>
-                            <td className="p-3">
-                              <span className="font-bold text-slate-700">{tour?.nombre}</span>
-                              <div className="text-slate-400 mt-0.5">{b.fechaTour} ({b.horaSalida})</div>
-                            </td>
-                            <td className="p-3 text-center">
-                              <span className="font-bold text-slate-800">{b.cantidadAdultos + b.cantidadNinos}</span>
-                              <div className="text-[10px] text-slate-400">({b.cantidadAdultos}A / {b.cantidadNinos}N)</div>
-                            </td>
-                            <td className="p-3 text-right font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
-                            <td className="p-3 text-right font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
-                            <td className="p-3 text-right font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</td>
-                            <td className="p-3 text-center">
-                              {b.mensajeRechazo ? (
-                                <div className="flex flex-col gap-0.5 items-center">
-                                  <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
-                                    Pago Rechazado
-                                  </span>
-                                  <span className="text-[9px] text-rose-600 font-medium italic max-w-[130px] truncate block text-center" title={b.mensajeRechazo}>
-                                    "{b.mensajeRechazo}"
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase ${
-                                  b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
-                                  b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
-                                  b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
-                                }`}>{b.estado}</span>
+                      {(() => {
+                        let lastDate = '';
+                        return opFilteredBookings.map(b => {
+                          const showHeader = b.fechaTour !== lastDate;
+                          lastDate = b.fechaTour;
+                          const tour = getTourForBooking(b);
+                          const dateObj = new Date(b.fechaTour + 'T00:00:00');
+                          const formattedDate = dateObj.toLocaleDateString('es-ES', {
+                            weekday: 'long',
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                          });
+
+                          return (
+                            <React.Fragment key={b.id}>
+                              {showHeader && (
+                                <tr className="bg-amber-50/50 font-bold border-y border-amber-100">
+                                  <td colSpan={10} className="p-2.5 pl-4 text-xs text-slate-700">
+                                    <div className="flex items-center gap-2">
+                                      <Calendar size={14} className="text-amber-500" />
+                                      <span className="capitalize">{formattedDate}</span>
+                                      <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-mono font-normal">
+                                        {opFilteredBookings.filter(x => x.fechaTour === b.fechaTour).length} {opFilteredBookings.filter(x => x.fechaTour === b.fechaTour).length === 1 ? 'reserva' : 'reservas'}
+                                      </span>
+                                    </div>
+                                  </td>
+                                </tr>
                               )}
-                            </td>
-                            <td className="p-3 text-center font-semibold text-slate-600">
-                              {b.lanchaId ? (
-                                <div className="flex flex-col items-center gap-0.5">
-                                  <span className="bg-slate-100 text-[10px] px-1.5 py-0.5 rounded text-slate-700 font-bold">⛵ {boats.find(bt => bt.id === b.lanchaId)?.nombre}</span>
-                                  <span className="text-[9px] text-slate-400">👤 {guides.find(g => g.id === b.guiaId)?.nombre}</span>
-                                </div>
-                              ) : (
-                                <span className="text-rose-500 font-bold text-[10px]">Sin lancha</span>
-                              )}
-                            </td>
-                            <td className="p-3 text-center flex items-center justify-center gap-0.5">
-                              <button
-                                onClick={() => setInvoiceBooking(b)}
-                                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
-                                title="Ver Factura"
-                                id={`btn-agenda-invoice-${b.id}`}
-                              >
-                                <FileText size={13} />
-                              </button>
-                              {b.estado !== 'cancelada' && (
-                                <button
-                                  onClick={() => handleCancelBooking(b.id)}
-                                  className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors"
-                                  title="Cancelar Reserva"
-                                  id={`btn-agenda-cancel-${b.id}`}
-                                >
-                                  <Ban size={13} />
-                                </button>
-                              )}
-                              <button
-                                onClick={() => handleDeleteBooking(b.id)}
-                                className="p-2 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
-                                title="Eliminar Reserva"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                              <tr className="hover:bg-slate-50">
+                                <td className="p-3 font-mono font-bold text-slate-900">{b.id}</td>
+                                <td className="p-3">
+                                  <span className="font-bold text-slate-800">{b.nombreCliente}</span>
+                                  <div className="text-slate-400 mt-0.5">{b.telefonoCliente}</div>
+                                </td>
+                                <td className="p-3">
+                                  <span className="font-bold text-slate-700">{tour?.nombre}</span>
+                                  <div className="text-slate-400 mt-0.5">{b.fechaTour} ({b.horaSalida})</div>
+                                </td>
+                                <td className="p-3 text-center">
+                                  <span className="font-bold text-slate-800">{b.cantidadAdultos + b.cantidadNinos}</span>
+                                  <div className="text-[10px] text-slate-400">({b.cantidadAdultos}A / {b.cantidadNinos}N)</div>
+                                </td>
+                                <td className="p-3 text-right font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
+                                <td className="p-3 text-right font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
+                                <td className="p-3 text-right">
+                                  <div className="flex flex-col items-end">
+                                    <span className="font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</span>
+                                    {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                      <button
+                                        onClick={() => handleSettlePendingBalance(b.id)}
+                                        className="mt-1 px-1.5 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded text-[9.5px] font-bold flex items-center gap-0.5 transition-all cursor-pointer shadow-sm hover:scale-105 animate-pulse"
+                                        title="Registrar Pago Completo (Liquidar)"
+                                        id={`btn-col-settle-${b.id}`}
+                                      >
+                                        <DollarSign size={10} />
+                                        Saldar
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="p-3 text-center">
+                                  {b.mensajeRechazo ? (
+                                    <div className="flex flex-col gap-0.5 items-center">
+                                      <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
+                                        Pago Rechazado
+                                      </span>
+                                      <span className="text-[9px] text-rose-600 font-medium italic max-w-[130px] truncate block text-center" title={b.mensajeRechazo}>
+                                        "{b.mensajeRechazo}"
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase ${
+                                      b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
+                                      b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
+                                      b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
+                                    }`}>{b.estado}</span>
+                                  )}
+                                </td>
+                                <td className="p-3 text-center font-semibold text-slate-600">
+                                  {b.lanchaId ? (
+                                    <div className="flex flex-col items-center gap-0.5">
+                                      <span className="bg-slate-100 text-[10px] px-1.5 py-0.5 rounded text-slate-700 font-bold">⛵ {boats.find(bt => bt.id === b.lanchaId)?.nombre}</span>
+                                      <span className="text-[9px] text-slate-400">👤 {guides.find(g => g.id === b.guiaId)?.nombre}</span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-rose-500 font-bold text-[10px]">Sin lancha</span>
+                                  )}
+                                </td>
+                                <td className="p-3 text-center flex items-center justify-center gap-0.5">
+                                  {b.comprobanteUrl && (
+                                    <button
+                                      onClick={() => {
+                                        setLightboxUrl(b.comprobanteUrl!);
+                                        setLightboxTitle(b.comprobanteName || `Comprobante-${b.id}`);
+                                      }}
+                                      className="p-1.5 hover:bg-indigo-50 rounded-lg text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
+                                      title="Ver Comprobante de Transferencia"
+                                      id={`btn-view-receipt-agenda-${b.id}`}
+                                    >
+                                      <Eye size={13} />
+                                    </button>
+                                  )}
+                                  {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                    <button
+                                      onClick={() => handleSettlePendingBalance(b.id)}
+                                      className="p-1.5 hover:bg-emerald-50 rounded-lg text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                                      title="Registrar Pago Completo (Liquidar)"
+                                      id={`btn-settle-agenda-${b.id}`}
+                                    >
+                                      <DollarSign size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => setInvoiceBooking(b)}
+                                    className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
+                                    title="Ver Factura"
+                                    id={`btn-agenda-invoice-${b.id}`}
+                                  >
+                                    <FileText size={13} />
+                                  </button>
+                                  {b.estado !== 'cancelada' && (
+                                    <button
+                                      onClick={() => handleCancelBooking(b.id)}
+                                      className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors"
+                                      title="Cancelar Reserva"
+                                      id={`btn-agenda-cancel-${b.id}`}
+                                    >
+                                      <Ban size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => handleDeleteBooking(b.id)}
+                                    className="p-2 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
+                                    title="Eliminar Reserva"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            </React.Fragment>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -3369,16 +3827,17 @@ CREATE TABLE IF NOT EXISTS public.change_history (
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Tour</label>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Tour / Plan</label>
                           <select 
                             value={manualTourId}
                             onChange={(e) => setManualTourId(e.target.value)}
-                            className="w-full bg-slate-50 border p-2 rounded text-xs"
+                            className="w-full bg-slate-50 border p-2 rounded text-xs font-medium"
                             id="op-manual-tour"
                           >
                             {tours.map(t => (
-                              <option key={t.id} value={t.id}>{t.nombre}</option>
+                              <option key={t.id} value={t.id}>{t.nombre} (${t.precioAdulto} / ${t.precioNino})</option>
                             ))}
+                            <option value="custom" className="font-bold text-sky-700">★ PLAN PERSONALIZADO (Manual) ★</option>
                           </select>
                         </div>
                         <div>
@@ -3392,6 +3851,44 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           />
                         </div>
                       </div>
+
+                      {manualTourId === 'custom' && (
+                        <div className="p-3 bg-amber-50/50 rounded-lg border border-amber-200/60 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="sm:col-span-1">
+                            <label className="block text-[10px] font-bold text-amber-800 uppercase mb-1">Nombre del Tour</label>
+                            <input 
+                              type="text"
+                              value={customTourName}
+                              onChange={(e) => setCustomTourName(e.target.value)}
+                              placeholder="Ej: Tour Privado de Pesca"
+                              className="w-full bg-white border p-1.5 rounded text-xs"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-amber-800 uppercase mb-1">Precio Adulto ($)</label>
+                            <input 
+                              type="number"
+                              min="0"
+                              value={customPrecioAdulto}
+                              onChange={(e) => setCustomPrecioAdulto(parseFloat(e.target.value) || 0)}
+                              className="w-full bg-white border p-1.5 rounded text-xs text-center"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-amber-800 uppercase mb-1">Precio Niño ($)</label>
+                            <input 
+                              type="number"
+                              min="0"
+                              value={customPrecioNino}
+                              onChange={(e) => setCustomPrecioNino(parseFloat(e.target.value) || 0)}
+                              className="w-full bg-white border p-1.5 rounded text-xs text-center"
+                              required
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-3 gap-2">
                         <div>
@@ -3457,6 +3954,220 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           />
                         </div>
                       </div>
+
+                      {/* OPTIONAL RECEIPT UPLOAD (Only for ACH/Yappy) */}
+                      {manualPaymentMethod !== 'Efectivo' && (
+                        <div className="p-3 bg-slate-100 rounded-lg border border-slate-200 flex flex-col gap-2">
+                          <label className="block text-[10px] font-black text-slate-700 uppercase flex items-center gap-1">
+                            <Upload size={12} className="text-indigo-600" />
+                            Comprobante de Pago (Opcional)
+                          </label>
+                          <span className="text-[9.5px] text-slate-500 leading-normal">
+                            El cliente pagó por {manualPaymentMethod}. Puede subir una captura o archivo de pago de forma opcional en este momento:
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <input 
+                              type="file" 
+                              accept="image/*,application/pdf"
+                              onChange={handleManualReceiptFileChange}
+                              className="hidden" 
+                              id="manual-receipt-file-input"
+                            />
+                            <label 
+                              htmlFor="manual-receipt-file-input"
+                              className="px-3 py-1.5 bg-white border border-slate-300 hover:border-slate-400 rounded text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1 transition-all"
+                            >
+                              <Upload size={12} />
+                              Seleccionar Archivo
+                            </label>
+                            {manualReceiptName ? (
+                              <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-100 px-2 py-1 rounded">
+                                <FileText size={12} className="text-emerald-600" />
+                                <span className="text-[10px] font-bold text-emerald-800 truncate max-w-[150px]">{manualReceiptName}</span>
+                                <button 
+                                  type="button" 
+                                  onClick={() => {
+                                    setManualReceiptName('');
+                                    setManualReceiptUrl('');
+                                    setManualReceiptType('');
+                                  }}
+                                  className="text-rose-500 hover:text-rose-700 text-xs font-bold ml-1"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">Ningún archivo seleccionado (Pago pendiente de verificación)</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ASIGNACIÓN DE RECURSOS Y CONFIRMACIÓN INMEDIATA (Opcional - Grupo Compartido / Lancha Directa) */}
+                      <div className="p-3 bg-slate-100 rounded-lg border border-slate-200 flex flex-col gap-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black text-slate-700 uppercase flex items-center gap-1">
+                            <Anchor size={12} className="text-sky-600" />
+                            Logística y Asignación Directa (Opcional)
+                          </span>
+                          <label className="flex items-center gap-1 text-[10px] font-bold text-indigo-700 cursor-pointer">
+                            <input 
+                              type="checkbox" 
+                              checked={manualImmediateConfirm} 
+                              onChange={(e) => setManualImmediateConfirm(e.target.checked)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            ¿Confirmar de inmediato?
+                          </label>
+                        </div>
+
+                        {/* List other confirmed trips for this date & hour to facilitate group sharing */}
+                        {(() => {
+                          const otherConfirmed = bookings.filter(b => 
+                            b.estado === 'confirmada' &&
+                            b.fechaTour === manualDate &&
+                            b.horaSalida === manualTime &&
+                            b.lanchaId
+                          );
+
+                          if (otherConfirmed.length === 0) return null;
+
+                          // Group by lanchaId
+                          const groups: { [lId: string]: { name: string, guide: string, max: number, current: number, clients: string[] } } = {};
+                          otherConfirmed.forEach(b => {
+                            const lId = b.lanchaId!;
+                            if (!groups[lId]) {
+                              const bName = boats.find(boat => boat.id === lId)?.nombre || 'Lancha';
+                              const gName = guides.find(gd => gd.id === b.guiaId)?.nombre || 'Guía';
+                              const bMax = boats.find(boat => boat.id === lId)?.capacidadMax || 100;
+                              groups[lId] = { name: bName, guide: gName, max: bMax, current: 0, clients: [] };
+                            }
+                            groups[lId].current += b.cantidadAdultos + b.cantidadNinos;
+                            groups[lId].clients.push(b.nombreCliente);
+                          });
+
+                          return (
+                            <div className="bg-indigo-50/50 p-2 rounded border border-indigo-100/80 flex flex-col gap-1.5">
+                              <span className="text-[9.5px] font-bold text-indigo-950 block">👥 Unir a viaje compartido disponible para esta fecha/hora:</span>
+                              {Object.entries(groups).map(([lId, g]) => {
+                                const totalNewPax = manualAdults + manualKids;
+                                const fits = g.current + totalNewPax <= g.max;
+                                return (
+                                  <div key={lId} className="bg-white border p-1.5 rounded flex items-center justify-between text-[10px]">
+                                    <div>
+                                      <span className="font-bold block text-slate-800">⛵ {g.name} <span className="font-normal text-slate-400">(Cap: {g.max})</span></span>
+                                      <span className="text-slate-500 block text-[9px]">Capitán: {g.guide} | Ocupados: <span className={fits ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold'}>{g.current}/{g.max}</span></span>
+                                    </div>
+                                    {fits ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setManualBoatId(lId);
+                                          // Find matching guide
+                                          const matchingBooking = otherConfirmed.find(b => b.lanchaId === lId);
+                                          if (matchingBooking?.guiaId) {
+                                            setManualGuideId(matchingBooking.guiaId);
+                                          }
+                                          showToast(`Copiado lancha y capitán de viaje compartido en ${g.name}.`, 'info');
+                                        }}
+                                        className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded text-[8.5px] transition-colors"
+                                      >
+                                        Unirse
+                                      </button>
+                                    ) : (
+                                      <span className="text-[8px] uppercase font-bold text-rose-500">Lleno</span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Asignar Lancha (Zarpe)</label>
+                            <select 
+                              value={manualBoatId}
+                              onChange={(e) => setManualBoatId(e.target.value)}
+                              className="w-full bg-white border p-1.5 rounded text-[11px]"
+                            >
+                              <option value="">-- SELECCIONAR --</option>
+                              {boats.map(bt => (
+                                <option key={bt.id} value={bt.id} disabled={bt.estado === 'mantenimiento'}>
+                                  {bt.nombre} (Cap: {bt.capacidadMax}) {bt.estado === 'mantenimiento' ? '[MANTENIMIENTO]' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Asignar Capitán / Guía</label>
+                            <select 
+                              value={manualGuideId}
+                              onChange={(e) => setManualGuideId(e.target.value)}
+                              className="w-full bg-white border p-1.5 rounded text-[11px]"
+                            >
+                              <option value="">-- SELECCIONAR --</option>
+                              {guides.map(g => (
+                                <option key={g.id} value={g.id}>{g.nombre}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {manualImmediateConfirm && (
+                          <div className="p-2 bg-emerald-50 border border-emerald-100 rounded flex flex-col gap-1 text-[10px]">
+                            <span className="font-bold text-emerald-800">💰 Registro de Abono Inmediato:</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-500">Monto del abono recibido:</span>
+                              <div className="relative">
+                                <span className="absolute left-1.5 top-1 text-slate-400 font-bold">$</span>
+                                <input 
+                                  type="number"
+                                  value={manualAbonoAmount || ''}
+                                  onChange={(e) => setManualAbonoAmount(parseFloat(e.target.value) || 0)}
+                                  placeholder={((manualAdults * (manualTourId === 'custom' ? customPrecioAdulto : (tours.find(t => t.id === manualTourId)?.precioAdulto || 0))) + (manualKids * (manualTourId === 'custom' ? customPrecioNino : (tours.find(t => t.id === manualTourId)?.precioNino || 0)))).toFixed(2)}
+                                  className="pl-4 pr-1.5 py-0.5 border rounded bg-white font-mono font-bold text-xs text-slate-800 w-24"
+                                />
+                              </div>
+                            </div>
+                            <span className="text-[8.5px] text-emerald-700">Deje en blanco para registrar el pago completo (100%).</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Dynamic Price Summary Box */}
+                      {(() => {
+                        let priceA = 0;
+                        let priceN = 0;
+                        let tName = '';
+                        if (manualTourId === 'custom') {
+                          priceA = customPrecioAdulto;
+                          priceN = customPrecioNino;
+                          tName = customTourName || 'Tour Personalizado';
+                        } else {
+                          const tour = tours.find(t => t.id === manualTourId);
+                          priceA = tour?.precioAdulto || 0;
+                          priceN = tour?.precioNino || 0;
+                          tName = tour?.nombre || '';
+                        }
+                        const totalCalculated = (manualAdults * priceA) + (manualKids * priceN);
+                        return (
+                          <div className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Resumen del Costo</span>
+                              <span className="text-xs font-semibold text-slate-700">{tName}</span>
+                              <span className="text-[10px] text-slate-500 block">
+                                {manualAdults} {manualAdults === 1 ? 'Adulto' : 'Adultos'} x ${priceA} | {manualKids} {manualKids === 1 ? 'Niño' : 'Niños'} x ${priceN}
+                              </span>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Costo Total</span>
+                              <span className="text-lg font-mono font-bold text-slate-900">${totalCalculated.toFixed(2)}</span>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <button
                         type="submit"
@@ -3897,16 +4608,17 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                          <span className="text-xs font-bold text-slate-700 block">Archivo de Pago PDF</span>
                                          <span className="text-[10px] text-slate-400 block mt-0.5">Soportado en navegadores estándar</span>
                                        </div>
-                                       <a
-                                         href={selectedValidationBooking.comprobanteUrl}
-                                         download={selectedValidationBooking.comprobanteName || `FAC-${selectedValidationBooking.id}-Pago.pdf`}
-                                         target="_blank"
-                                         rel="noopener noreferrer"
-                                         className="mt-1 px-3 py-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-[10px] rounded transition-colors flex items-center gap-1"
+                                       <button
+                                         type="button"
+                                         onClick={() => {
+                                           setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                           setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
+                                         }}
+                                         className="mt-1 px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] rounded transition-colors flex items-center gap-1 cursor-pointer"
                                        >
                                          <Eye size={12} />
-                                         Abrir o Descargar PDF
-                                       </a>
+                                         Visualizar PDF completo
+                                       </button>
                                      </div>
                                    ) : (
                                      <div className="flex flex-col gap-2">
@@ -3918,15 +4630,17 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                            referrerPolicy="no-referrer"
                                          />
                                          <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                           <a 
-                                             href={selectedValidationBooking.comprobanteUrl}
-                                             target="_blank" 
-                                             rel="noopener noreferrer"
-                                             className="px-2.5 py-1.5 bg-white text-slate-900 font-bold text-[10px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50"
+                                           <button 
+                                             type="button"
+                                             onClick={() => {
+                                               setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                               setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
+                                             }}
+                                             className="px-2.5 py-1.5 bg-white text-slate-900 font-bold text-[10px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
                                            >
                                              <Eye size={11} />
                                              Ver tamaño completo
-                                           </a>
+                                           </button>
                                          </div>
                                        </div>
                                        <div className="text-[10px] text-slate-400 text-center">
@@ -3970,6 +4684,76 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                   </div>
                                 </div>
                               </div>
+
+                              {/* INFORMACIÓN DE PASAJEROS Y CAPACIDAD DE LANCHAS (Requerido: ver cantidad de personas y capacidad máxima) */}
+                              <div className="bg-sky-50 border border-sky-100 rounded-lg p-3 text-xs flex flex-col gap-1.5 shadow-sm">
+                                <div className="flex justify-between items-center">
+                                  <span className="font-bold text-slate-700 flex items-center gap-1">
+                                    👥 Pasajeros de la Reserva: <span className="text-sky-800 font-extrabold text-sm font-mono">{selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos} personas</span>
+                                  </span>
+                                  <span className="text-[10px] text-slate-500 font-medium">({selectedValidationBooking.cantidadAdultos} Adultos, {selectedValidationBooking.cantidadNinos} Niños)</span>
+                                </div>
+                                {valBoatId && (
+                                  <div className="flex justify-between items-center border-t border-sky-100/70 pt-1.5 mt-0.5">
+                                    <span className="font-bold text-slate-700 flex items-center gap-1">
+                                      ⛵ Lancha Asignada: <span className="text-slate-800 font-extrabold">{boats.find(b => b.id === valBoatId)?.nombre || 'Indefinida'}</span>
+                                    </span>
+                                    <span className="text-[10px] font-bold bg-white text-slate-700 border px-1.5 py-0.5 rounded">
+                                      Capacidad Lancha: <span className="font-mono text-emerald-600 font-extrabold">{boats.find(b => b.id === valBoatId)?.capacidadMax || 0} personas</span>
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* SUGERENCIAS DE VIAJES COMPARTIDOS EXISTENTES */}
+                              {existingTrips.length > 0 && (
+                                <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-lg flex flex-col gap-2 shadow-sm">
+                                  <div className="flex items-center gap-1">
+                                    <Sparkles className="text-indigo-600 animate-pulse shrink-0" size={13} />
+                                    <span className="text-[10px] font-bold text-indigo-950 uppercase">💡 Viajes Programados Existentes (Grupo Compartido):</span>
+                                  </div>
+                                  <span className="text-[9.5px] text-indigo-800 leading-normal">
+                                    Hay otras lanchas confirmadas saliendo el <strong>{selectedValidationBooking.fechaTour}</strong> a las <strong>{selectedValidationBooking.horaSalida}</strong>. Puedes asignar este mismo grupo si la capacidad lo permite:
+                                  </span>
+                                  <div className="flex flex-col gap-1.5 mt-1">
+                                    {existingTrips.map(trip => {
+                                      const totalNewPax = selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos;
+                                      const canFit = trip.currentPax + totalNewPax <= trip.capacityMax;
+                                      return (
+                                        <div 
+                                          key={trip.boatId} 
+                                          className="bg-white border border-slate-200 rounded-md p-2 flex items-center justify-between hover:border-indigo-400 transition-colors"
+                                        >
+                                          <div className="flex flex-col">
+                                            <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                                              ⛵ {trip.boatName} <span className="font-mono text-[9.5px] font-normal text-slate-500">(Cap: {trip.capacityMax})</span>
+                                            </span>
+                                            <span className="text-[9.5px] text-slate-500">
+                                              Capitán: {trip.guideName} | Ocupación: <span className={`font-mono font-bold ${canFit ? 'text-emerald-600' : 'text-rose-600'}`}>{trip.currentPax}/{trip.capacityMax}</span>
+                                            </span>
+                                            <span className="text-[8.5px] text-slate-400 italic truncate max-w-[200px]">En viaje: {trip.clientNames}</span>
+                                          </div>
+                                          {canFit ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setValBoatId(trip.boatId);
+                                                setValGuideId(trip.guideId);
+                                                showToast(`Coordinando con lancha ${trip.boatName} y capitán ${trip.guideName}.`, 'info');
+                                              }}
+                                              className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[9px] rounded transition-all"
+                                            >
+                                              Unir a este Viaje
+                                            </button>
+                                          ) : (
+                                            <span className="text-[9px] font-bold text-rose-500 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100">Lleno</span>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
 
                               <div className="grid grid-cols-2 gap-3 bg-white p-3 rounded-lg border border-slate-200">
                                 <div>
@@ -4027,8 +4811,36 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                 <span className="text-[9px] text-slate-400">Este mensaje se incluirá de forma destacada en la factura digital.</span>
                               </div>
 
-                              {/* Alert for conflicts */}
-                              {(resourceConflicts.boatConflict || resourceConflicts.guideConflict) && (
+                              {/* Alert for conflicts or sharing */}
+                              {isSharingAccolade ? (
+                                isSharingAccolade.fits ? (
+                                  <div className="p-3 bg-emerald-50 text-emerald-950 border border-emerald-200 rounded-lg text-xs flex gap-1.5 shadow-sm font-semibold">
+                                    <UsersRound size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                                    <div>
+                                      <span className="font-bold text-emerald-800">👥 COORDINACIÓN DE GRUPO COMPARTIDO</span>
+                                      <span className="block font-normal mt-0.5 text-[11px] text-emerald-700 leading-relaxed">
+                                        Esta lancha (<strong>{isSharingAccolade.boatName}</strong>) ya tiene {isSharingAccolade.matchingCount} viaje(s) confirmado(s) para esta misma fecha y hora con un total de <strong>{isSharingAccolade.currentPax} pasajeros</strong> ({isSharingAccolade.clientNames}).
+                                        <br />
+                                        Al sumar este nuevo grupo de <strong>{selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos} personas</strong>, el total general será de <strong className="text-emerald-800">{isSharingAccolade.totalPax} de {isSharingAccolade.capacityMax} personas</strong>.
+                                        <span className="block mt-1 font-bold text-emerald-800">✅ ¡Capacidad aprobada! Los grupos viajarán juntos en la lancha seleccionada.</span>
+                                      </span>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="p-3 bg-rose-50 text-rose-950 border border-rose-200 rounded-lg text-xs flex gap-1.5 shadow-sm font-semibold">
+                                    <ShieldAlert size={16} className="text-rose-600 shrink-0 mt-0.5" />
+                                    <div>
+                                      <span className="font-bold text-rose-800">⚠️ ADVERTENCIA: CAPACIDAD EXCEDIDA EN LANCHA</span>
+                                      <span className="block font-normal mt-0.5 text-[11px] text-rose-700 leading-relaxed">
+                                        Esta lancha (<strong>{isSharingAccolade.boatName}</strong>) ya tiene {isSharingAccolade.currentPax} pasajeros programados. 
+                                        <br />
+                                        Si suma este grupo de {selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos} personas, la ocupación total ascenderá a <strong className="text-rose-800">{isSharingAccolade.totalPax} personas</strong>, superando el límite de <strong>{isSharingAccolade.capacityMax} personas</strong> de la lancha.
+                                        <span className="block mt-1 font-bold text-rose-800">Por favor, asigne otra lancha con mayor capacidad o reorganice los grupos.</span>
+                                      </span>
+                                    </div>
+                                  </div>
+                                )
+                              ) : (resourceConflicts.boatConflict || resourceConflicts.guideConflict) ? (
                                 <div className="p-3 bg-red-50 text-red-800 border border-red-100 rounded-lg text-xs flex gap-1.5 shadow-sm font-semibold">
                                   <ShieldAlert size={16} className="text-red-600 shrink-0 mt-0.5" />
                                   <div>
@@ -4038,7 +4850,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                     </span>
                                   </div>
                                 </div>
-                              )}
+                              ) : null}
 
                               <div className="flex gap-2 mt-2">
                                 <button
@@ -4181,23 +4993,23 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                   {/* Left Column - Custom SVG Chart */}
                   <div className="lg:col-span-7 flex flex-col gap-3">
-                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Histográfico de Reservas por Fecha (Volumen Total)</h5>
+                    <h5 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Histográfico de Recaudación Real por Fecha (Abonos Confirmados)</h5>
                     <div className="bg-slate-900 text-slate-100 rounded-xl p-5 shadow-md flex flex-col justify-between h-64 border border-slate-800">
                       {/* Dynamic Bar Chart Graphic */}
-                      <div className="flex-1 flex items-end gap-4 pt-4 px-2 overflow-x-auto min-h-[140px] scrollbar-thin scrollbar-thumb-slate-800">
+                      <div className="flex-1 flex items-end gap-4 pt-8 pb-1 px-2 overflow-x-auto min-h-[140px] scrollbar-thin scrollbar-thumb-slate-800">
                         {Object.keys(stats.salesByDate).length > 0 ? (
                           Object.keys(stats.salesByDate).sort().map((date, idx) => {
                             const val = stats.salesByDate[date];
                             // Scale heights dynamically
                             const maxVal = Math.max(...(Object.values(stats.salesByDate) as number[]), 1);
-                            const heightPercent = Math.max((val / maxVal) * 85, 8); // maximum 85% height, minimum 8%
+                            const heightPercent = Math.max((val / maxVal) * 70, 10); // maximum 70% height to prevent tooltip clipping, minimum 10%
                             return (
                               <div key={idx} className="flex-1 min-w-[55px] flex flex-col items-center gap-1.5 h-full justify-end">
                                 <div 
                                   style={{ height: `${heightPercent}%` }}
-                                  className="w-full bg-emerald-500 rounded-t relative group transition-all hover:bg-emerald-400 cursor-pointer"
+                                  className="w-full bg-emerald-500 rounded-t relative group transition-all hover:bg-emerald-400 cursor-pointer shadow-[0_0_10px_rgba(16,185,129,0.15)]"
                                 >
-                                  <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[9px] font-bold bg-slate-950 text-emerald-300 px-1 py-0.5 rounded border border-slate-800 font-mono whitespace-nowrap opacity-100 group-hover:scale-110 transition-transform z-10">
+                                  <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[9px] font-bold bg-slate-950 text-emerald-300 px-1 py-0.5 rounded border border-slate-800 font-mono whitespace-nowrap opacity-100 group-hover:scale-110 transition-transform z-10 shadow-lg">
                                     ${val.toFixed(0)}
                                   </span>
                                 </div>
@@ -4753,84 +5565,150 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50">
-                      {opFilteredBookings.map(b => {
-                        const tour = tours.find(t => t.id === b.tourId);
-                        return (
-                          <tr key={b.id} className="hover:bg-slate-50">
-                            <td className="p-3 font-mono font-bold text-slate-900">{b.id}</td>
-                            <td className="p-3">
-                              <span className="font-bold text-slate-800">{b.nombreCliente}</span>
-                              <div className="text-slate-400 mt-0.5">{b.telefonoCliente}</div>
-                            </td>
-                            <td className="p-3">
-                              <span className="font-bold text-slate-700">{tour?.nombre}</span>
-                              <div className="text-slate-400 mt-0.5">{b.fechaTour} ({b.horaSalida})</div>
-                            </td>
-                            <td className="p-3 text-center">
-                              <span className="font-bold text-slate-800">{b.cantidadAdultos + b.cantidadNinos}</span>
-                              <div className="text-[10px] text-slate-400">({b.cantidadAdultos}A / {b.cantidadNinos}N)</div>
-                            </td>
-                            <td className="p-3 text-right font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
-                            <td className="p-3 text-right font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
-                            <td className="p-3 text-right font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</td>
-                            <td className="p-3 text-center">
-                              {b.mensajeRechazo ? (
-                                <div className="flex flex-col gap-0.5 items-center">
-                                  <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
-                                    Pago Rechazado
-                                  </span>
-                                  <span className="text-[9px] text-rose-600 font-medium italic max-w-[130px] truncate block text-center" title={b.mensajeRechazo}>
-                                    "{b.mensajeRechazo}"
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase ${
-                                  b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
-                                  b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
-                                  b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
-                                }`}>{b.estado}</span>
+                      {(() => {
+                        let lastDate = '';
+                        return opFilteredBookings.map(b => {
+                          const showHeader = b.fechaTour !== lastDate;
+                          lastDate = b.fechaTour;
+                          const tour = getTourForBooking(b);
+                          const dateObj = new Date(b.fechaTour + 'T00:00:00');
+                          const formattedDate = dateObj.toLocaleDateString('es-ES', {
+                            weekday: 'long',
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                          });
+
+                          return (
+                            <React.Fragment key={b.id}>
+                              {showHeader && (
+                                <tr className="bg-emerald-50/40 font-bold border-y border-emerald-100/80">
+                                  <td colSpan={10} className="p-2.5 pl-4 text-xs text-slate-700">
+                                    <div className="flex items-center gap-2">
+                                      <Calendar size={14} className="text-emerald-500" />
+                                      <span className="capitalize">{formattedDate}</span>
+                                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-mono font-normal">
+                                        {opFilteredBookings.filter(x => x.fechaTour === b.fechaTour).length} {opFilteredBookings.filter(x => x.fechaTour === b.fechaTour).length === 1 ? 'reserva' : 'reservas'}
+                                      </span>
+                                    </div>
+                                  </td>
+                                </tr>
                               )}
-                            </td>
-                            <td className="p-3 text-center font-semibold text-slate-600">
-                              {b.lanchaId ? (
-                                <div className="flex flex-col items-center gap-0.5">
-                                  <span className="bg-slate-100 text-[10px] px-1.5 py-0.5 rounded text-slate-700 font-bold">⛵ {boats.find(bt => bt.id === b.lanchaId)?.nombre}</span>
-                                  <span className="text-[9px] text-slate-400">👤 {guides.find(g => g.id === b.guiaId)?.nombre}</span>
-                                </div>
-                              ) : (
-                                <span className="text-rose-500 font-bold text-[10px]">Sin lancha</span>
-                              )}
-                            </td>
-                            <td className="p-3 text-center flex items-center justify-center gap-0.5">
-                              <button
-                                onClick={() => setInvoiceBooking(b)}
-                                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
-                                title="Ver Factura"
-                                id={`btn-admin-agenda-invoice-${b.id}`}
-                              >
-                                <FileText size={13} />
-                              </button>
-                              {b.estado !== 'cancelada' && (
-                                <button
-                                  onClick={() => handleCancelBooking(b.id)}
-                                  className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors"
-                                  title="Cancelar Reserva"
-                                  id={`btn-admin-agenda-cancel-${b.id}`}
-                                >
-                                  <Ban size={13} />
-                                </button>
-                              )}
-                              <button
-                                onClick={() => handleDeleteBooking(b.id)}
-                                className="p-2 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
-                                title="Eliminar Reserva"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                              <tr className="hover:bg-slate-50">
+                                <td className="p-3 font-mono font-bold text-slate-900">{b.id}</td>
+                                <td className="p-3">
+                                  <span className="font-bold text-slate-800">{b.nombreCliente}</span>
+                                  <div className="text-slate-400 mt-0.5">{b.telefonoCliente}</div>
+                                </td>
+                                <td className="p-3">
+                                  <span className="font-bold text-slate-700">{tour?.nombre}</span>
+                                  <div className="text-slate-400 mt-0.5">{b.fechaTour} ({b.horaSalida})</div>
+                                </td>
+                                <td className="p-3 text-center">
+                                  <span className="font-bold text-slate-800">{b.cantidadAdultos + b.cantidadNinos}</span>
+                                  <div className="text-[10px] text-slate-400">({b.cantidadAdultos}A / {b.cantidadNinos}N)</div>
+                                </td>
+                                <td className="p-3 text-right font-mono font-bold">${b.costoTotal.toFixed(2)}</td>
+                                <td className="p-3 text-right font-mono text-emerald-700 font-bold">${b.abono.toFixed(2)}</td>
+                                <td className="p-3 text-right">
+                                  <div className="flex flex-col items-end">
+                                    <span className="font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</span>
+                                    {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                      <button
+                                        onClick={() => handleSettlePendingBalance(b.id)}
+                                        className="mt-1 px-1.5 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded text-[9.5px] font-bold flex items-center gap-0.5 transition-all cursor-pointer shadow-sm hover:scale-105 animate-pulse"
+                                        title="Registrar Pago Completo (Liquidar)"
+                                        id={`btn-col-settle-${b.id}`}
+                                      >
+                                        <DollarSign size={10} />
+                                        Saldar
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="p-3 text-center">
+                                  {b.mensajeRechazo ? (
+                                    <div className="flex flex-col gap-0.5 items-center">
+                                      <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 uppercase whitespace-nowrap">
+                                        Pago Rechazado
+                                      </span>
+                                      <span className="text-[9px] text-rose-600 font-medium italic max-w-[130px] truncate block text-center" title={b.mensajeRechazo}>
+                                        "{b.mensajeRechazo}"
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold uppercase ${
+                                      b.estado === 'confirmada' ? 'bg-emerald-100 text-emerald-800' :
+                                      b.estado === 'pendiente_validacion' ? 'bg-amber-100 text-amber-800' :
+                                      b.estado === 'cancelada' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800'
+                                    }`}>{b.estado}</span>
+                                  )}
+                                </td>
+                                <td className="p-3 text-center font-semibold text-slate-600">
+                                  {b.lanchaId ? (
+                                    <div className="flex flex-col items-center gap-0.5">
+                                      <span className="bg-slate-100 text-[10px] px-1.5 py-0.5 rounded text-slate-700 font-bold">⛵ {boats.find(bt => bt.id === b.lanchaId)?.nombre}</span>
+                                      <span className="text-[9px] text-slate-400">👤 {guides.find(g => g.id === b.guiaId)?.nombre}</span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-rose-500 font-bold text-[10px]">Sin lancha</span>
+                                  )}
+                                </td>
+                                <td className="p-3 text-center flex items-center justify-center gap-0.5">
+                                  {b.comprobanteUrl && (
+                                    <button
+                                      onClick={() => {
+                                        setLightboxUrl(b.comprobanteUrl!);
+                                        setLightboxTitle(b.comprobanteName || `Comprobante-${b.id}`);
+                                      }}
+                                      className="p-1.5 hover:bg-indigo-50 rounded-lg text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
+                                      title="Ver Comprobante de Transferencia"
+                                      id={`btn-admin-view-receipt-agenda-${b.id}`}
+                                    >
+                                      <Eye size={13} />
+                                    </button>
+                                  )}
+                                  {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                    <button
+                                      onClick={() => handleSettlePendingBalance(b.id)}
+                                      className="p-1.5 hover:bg-emerald-50 rounded-lg text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                                      title="Registrar Pago Completo (Liquidar)"
+                                      id={`btn-admin-settle-agenda-${b.id}`}
+                                    >
+                                      <DollarSign size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => setInvoiceBooking(b)}
+                                    className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-slate-800 transition-colors"
+                                    title="Ver Factura"
+                                    id={`btn-admin-agenda-invoice-${b.id}`}
+                                  >
+                                    <FileText size={13} />
+                                  </button>
+                                  {b.estado !== 'cancelada' && (
+                                    <button
+                                      onClick={() => handleCancelBooking(b.id)}
+                                      className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors"
+                                      title="Cancelar Reserva"
+                                      id={`btn-admin-agenda-cancel-${b.id}`}
+                                    >
+                                      <Ban size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => handleDeleteBooking(b.id)}
+                                    className="p-2 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors"
+                                    title="Eliminar Reserva"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            </React.Fragment>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -4936,12 +5814,13 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           <select 
                             value={manualTourId} 
                             onChange={(e) => setManualTourId(e.target.value)}
-                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                            className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-medium"
                             id="admin-manual-tour"
                           >
                             {tours.map(t => (
-                              <option key={t.id} value={t.id}>{t.nombre}</option>
+                              <option key={t.id} value={t.id}>{t.nombre} (${t.precioAdulto} / ${t.precioNino})</option>
                             ))}
+                            <option value="custom" className="font-bold text-emerald-700">★ PLAN PERSONALIZADO (Manual) ★</option>
                           </select>
                         </div>
                         <div>
@@ -4955,6 +5834,44 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           />
                         </div>
                       </div>
+
+                      {manualTourId === 'custom' && (
+                        <div className="p-3 bg-emerald-50/50 rounded-lg border border-emerald-200/60 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="sm:col-span-1">
+                            <label className="block text-[10px] font-bold text-emerald-800 uppercase mb-1">Nombre del Tour</label>
+                            <input 
+                              type="text"
+                              value={customTourName}
+                              onChange={(e) => setCustomTourName(e.target.value)}
+                              placeholder="Ej: Tour Privado VIP"
+                              className="w-full bg-white border p-1.5 rounded text-xs"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-800 uppercase mb-1">Precio Adulto ($)</label>
+                            <input 
+                              type="number"
+                              min="0"
+                              value={customPrecioAdulto}
+                              onChange={(e) => setCustomPrecioAdulto(parseFloat(e.target.value) || 0)}
+                              className="w-full bg-white border p-1.5 rounded text-xs text-center"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-800 uppercase mb-1">Precio Niño ($)</label>
+                            <input 
+                              type="number"
+                              min="0"
+                              value={customPrecioNino}
+                              onChange={(e) => setCustomPrecioNino(parseFloat(e.target.value) || 0)}
+                              className="w-full bg-white border p-1.5 rounded text-xs text-center"
+                              required
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-3 gap-2">
                         <div>
@@ -5020,6 +5937,220 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           />
                         </div>
                       </div>
+
+                      {/* OPTIONAL RECEIPT UPLOAD (Only for ACH/Yappy) */}
+                      {manualPaymentMethod !== 'Efectivo' && (
+                        <div className="p-3 bg-slate-100 rounded-lg border border-slate-200 flex flex-col gap-2">
+                          <label className="block text-[10px] font-black text-slate-700 uppercase flex items-center gap-1">
+                            <Upload size={12} className="text-indigo-600" />
+                            Comprobante de Pago (Opcional)
+                          </label>
+                          <span className="text-[9.5px] text-slate-500 leading-normal">
+                            El cliente pagó por {manualPaymentMethod}. Puede subir una captura o archivo de pago de forma opcional en este momento:
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <input 
+                              type="file" 
+                              accept="image/*,application/pdf"
+                              onChange={handleManualReceiptFileChange}
+                              className="hidden" 
+                              id="admin-manual-receipt-file-input"
+                            />
+                            <label 
+                              htmlFor="admin-manual-receipt-file-input"
+                              className="px-3 py-1.5 bg-white border border-slate-300 hover:border-slate-400 rounded text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1 transition-all"
+                            >
+                              <Upload size={12} />
+                              Seleccionar Archivo
+                            </label>
+                            {manualReceiptName ? (
+                              <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-100 px-2 py-1 rounded">
+                                <FileText size={12} className="text-emerald-600" />
+                                <span className="text-[10px] font-bold text-emerald-800 truncate max-w-[150px]">{manualReceiptName}</span>
+                                <button 
+                                  type="button" 
+                                  onClick={() => {
+                                    setManualReceiptName('');
+                                    setManualReceiptUrl('');
+                                    setManualReceiptType('');
+                                  }}
+                                  className="text-rose-500 hover:text-rose-700 text-xs font-bold ml-1"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">Ningún archivo seleccionado (Pago pendiente de verificación)</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ASIGNACIÓN DE RECURSOS Y CONFIRMACIÓN INMEDIATA (Opcional - Grupo Compartido / Lancha Directa) */}
+                      <div className="p-3 bg-slate-100 rounded-lg border border-slate-200 flex flex-col gap-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black text-slate-700 uppercase flex items-center gap-1">
+                            <Anchor size={12} className="text-sky-600" />
+                            Logística y Asignación Directa (Opcional)
+                          </span>
+                          <label className="flex items-center gap-1 text-[10px] font-bold text-indigo-700 cursor-pointer">
+                            <input 
+                              type="checkbox" 
+                              checked={manualImmediateConfirm} 
+                              onChange={(e) => setManualImmediateConfirm(e.target.checked)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            ¿Confirmar de inmediato?
+                          </label>
+                        </div>
+
+                        {/* List other confirmed trips for this date & hour to facilitate group sharing */}
+                        {(() => {
+                          const otherConfirmed = bookings.filter(b => 
+                            b.estado === 'confirmada' &&
+                            b.fechaTour === manualDate &&
+                            b.horaSalida === manualTime &&
+                            b.lanchaId
+                          );
+
+                          if (otherConfirmed.length === 0) return null;
+
+                          // Group by lanchaId
+                          const groups: { [lId: string]: { name: string, guide: string, max: number, current: number, clients: string[] } } = {};
+                          otherConfirmed.forEach(b => {
+                            const lId = b.lanchaId!;
+                            if (!groups[lId]) {
+                              const bName = boats.find(boat => boat.id === lId)?.nombre || 'Lancha';
+                              const gName = guides.find(gd => gd.id === b.guiaId)?.nombre || 'Guía';
+                              const bMax = boats.find(boat => boat.id === lId)?.capacidadMax || 100;
+                              groups[lId] = { name: bName, guide: gName, max: bMax, current: 0, clients: [] };
+                            }
+                            groups[lId].current += b.cantidadAdultos + b.cantidadNinos;
+                            groups[lId].clients.push(b.nombreCliente);
+                          });
+
+                          return (
+                            <div className="bg-indigo-50/50 p-2 rounded border border-indigo-100/80 flex flex-col gap-1.5">
+                              <span className="text-[9.5px] font-bold text-indigo-950 block">👥 Unir a viaje compartido disponible para esta fecha/hora:</span>
+                              {Object.entries(groups).map(([lId, g]) => {
+                                const totalNewPax = manualAdults + manualKids;
+                                const fits = g.current + totalNewPax <= g.max;
+                                return (
+                                  <div key={lId} className="bg-white border p-1.5 rounded flex items-center justify-between text-[10px]">
+                                    <div>
+                                      <span className="font-bold block text-slate-800">⛵ {g.name} <span className="font-normal text-slate-400">(Cap: {g.max})</span></span>
+                                      <span className="text-slate-500 block text-[9px]">Capitán: {g.guide} | Ocupados: <span className={fits ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold'}>{g.current}/{g.max}</span></span>
+                                    </div>
+                                    {fits ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setManualBoatId(lId);
+                                          // Find matching guide
+                                          const matchingBooking = otherConfirmed.find(b => b.lanchaId === lId);
+                                          if (matchingBooking?.guiaId) {
+                                            setManualGuideId(matchingBooking.guiaId);
+                                          }
+                                          showToast(`Copiado lancha y capitán de viaje compartido en ${g.name}.`, 'info');
+                                        }}
+                                        className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded text-[8.5px] transition-colors"
+                                      >
+                                        Unirse
+                                      </button>
+                                    ) : (
+                                      <span className="text-[8px] uppercase font-bold text-rose-500">Lleno</span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Asignar Lancha (Zarpe)</label>
+                            <select 
+                              value={manualBoatId}
+                              onChange={(e) => setManualBoatId(e.target.value)}
+                              className="w-full bg-white border p-1.5 rounded text-[11px]"
+                            >
+                              <option value="">-- SELECCIONAR --</option>
+                              {boats.map(bt => (
+                                <option key={bt.id} value={bt.id} disabled={bt.estado === 'mantenimiento'}>
+                                  {bt.nombre} (Cap: {bt.capacidadMax}) {bt.estado === 'mantenimiento' ? '[MANTENIMIENTO]' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Asignar Capitán / Guía</label>
+                            <select 
+                              value={manualGuideId}
+                              onChange={(e) => setManualGuideId(e.target.value)}
+                              className="w-full bg-white border p-1.5 rounded text-[11px]"
+                            >
+                              <option value="">-- SELECCIONAR --</option>
+                              {guides.map(g => (
+                                <option key={g.id} value={g.id}>{g.nombre}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {manualImmediateConfirm && (
+                          <div className="p-2 bg-emerald-50 border border-emerald-100 rounded flex flex-col gap-1 text-[10px]">
+                            <span className="font-bold text-emerald-800">💰 Registro de Abono Inmediato:</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-500">Monto del abono recibido:</span>
+                              <div className="relative">
+                                <span className="absolute left-1.5 top-1 text-slate-400 font-bold">$</span>
+                                <input 
+                                  type="number"
+                                  value={manualAbonoAmount || ''}
+                                  onChange={(e) => setManualAbonoAmount(parseFloat(e.target.value) || 0)}
+                                  placeholder={((manualAdults * (manualTourId === 'custom' ? customPrecioAdulto : (tours.find(t => t.id === manualTourId)?.precioAdulto || 0))) + (manualKids * (manualTourId === 'custom' ? customPrecioNino : (tours.find(t => t.id === manualTourId)?.precioNino || 0)))).toFixed(2)}
+                                  className="pl-4 pr-1.5 py-0.5 border rounded bg-white font-mono font-bold text-xs text-slate-800 w-24"
+                                />
+                              </div>
+                            </div>
+                            <span className="text-[8.5px] text-emerald-700">Deje en blanco para registrar el pago completo (100%).</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Dynamic Price Summary Box */}
+                      {(() => {
+                        let priceA = 0;
+                        let priceN = 0;
+                        let tName = '';
+                        if (manualTourId === 'custom') {
+                          priceA = customPrecioAdulto;
+                          priceN = customPrecioNino;
+                          tName = customTourName || 'Tour Personalizado';
+                        } else {
+                          const tour = tours.find(t => t.id === manualTourId);
+                          priceA = tour?.precioAdulto || 0;
+                          priceN = tour?.precioNino || 0;
+                          tName = tour?.nombre || '';
+                        }
+                        const totalCalculated = (manualAdults * priceA) + (manualKids * priceN);
+                        return (
+                          <div className="p-3 bg-slate-50 border rounded-lg flex items-center justify-between">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Resumen del Costo</span>
+                              <span className="text-xs font-semibold text-slate-700">{tName}</span>
+                              <span className="text-[10px] text-slate-500 block">
+                                {manualAdults} {manualAdults === 1 ? 'Adulto' : 'Adultos'} x ${priceA} | {manualKids} {manualKids === 1 ? 'Niño' : 'Niños'} x ${priceN}
+                              </span>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Costo Total</span>
+                              <span className="text-lg font-mono font-bold text-slate-900">${totalCalculated.toFixed(2)}</span>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <button
                         type="submit"
