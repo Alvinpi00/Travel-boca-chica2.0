@@ -7,6 +7,7 @@ import {
   INITIAL_TOURS, INITIAL_LANCHAS, INITIAL_GUIAS, INITIAL_BOOKINGS, MOCK_CLIENTS, PAYMENT_METHODS
 } from '../data/toursData';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { ImageCarousel } from './ImageCarousel';
 import { 
   Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
   Clock, AlertCircle, Sparkles, User, ShieldAlert,
@@ -78,8 +79,21 @@ export default function InteractivePrototype() {
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
+  // Password reset/recovery states
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
+  const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false);
+  const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
+  const [forgotPasswordStep, setForgotPasswordStep] = useState<'email' | 'code' | 'new_password'>('email');
+  const [forgotPasswordCode, setForgotPasswordCode] = useState('');
+
+  const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [resetPasswordConfirmValue, setResetPasswordConfirmValue] = useState('');
+  const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
+
   // Sub-tabs for each view
-  const [clientSubTab, setClientSubTab] = useState<'catalog' | 'booking_form' | 'track' | 'success'>('catalog');
+  const [clientSubTab, setClientSubTab] = useState<'about' | 'catalog' | 'booking_form' | 'track' | 'success'>('about');
   const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
   const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'resources' | 'reports'>('dashboard');
 
@@ -174,6 +188,22 @@ export default function InteractivePrototype() {
       window.removeEventListener('online', handleOnline);
       clearInterval(interval);
     };
+  }, []);
+
+  // Listen for Supabase password recovery events
+  useEffect(() => {
+    if (isSupabaseConfigured && supabase) {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setShowResetPasswordModal(true);
+          setShowLoginPortal(false);
+          setShowForgotPassword(false);
+        }
+      });
+      return () => {
+        subscription.unsubscribe();
+      };
+    }
   }, []);
 
   // Report period filtering states
@@ -287,7 +317,8 @@ export default function InteractivePrototype() {
             precioAdulto: Number(t.precio_adulto ?? 35),
             precioNino: Number(t.precio_nino ?? 15),
             capacidadMax: Number(t.capacidad_maxima ?? 12),
-            imagen: t.imagen || ''
+            imagen: t.imagen || '',
+            imagenes: t.imagenes || (t.imagen ? [t.imagen] : [])
           }));
           setTours(mappedTours);
         }
@@ -1280,6 +1311,7 @@ export default function InteractivePrototype() {
   const [newTourKidPrice, setNewTourKidPrice] = useState(15);
   const [newTourDesc, setNewTourDesc] = useState('');
   const [newTourImg, setNewTourImg] = useState('');
+  const [newTourImages, setNewTourImages] = useState<string[]>([]);
   const [newTourDuration, setNewTourDuration] = useState('Todo el día');
   const [editingTourId, setEditingTourId] = useState<string | null>(null);
 
@@ -1589,6 +1621,89 @@ export default function InteractivePrototype() {
     showToast('Capitán eliminado con éxito.', 'success');
   };
 
+  // Image compression utility
+  const compressImage = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        const img = new Image();
+        img.src = event.target?.result as string;
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 1000;
+          const MAX_HEIGHT = 1000;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > MAX_WIDTH) {
+              height *= MAX_WIDTH / width;
+              width = MAX_WIDTH;
+            }
+          } else {
+            if (height > MAX_HEIGHT) {
+              width *= MAX_HEIGHT / height;
+              height = MAX_HEIGHT;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.7); // 70% quality JPEG
+            resolve(compressedDataUrl);
+          } else {
+            resolve(event.target?.result as string); // Fallback to uncompressed Base64
+          }
+        };
+        img.onerror = (err) => reject(err);
+      };
+      reader.onerror = (err) => reject(err);
+    });
+  };
+
+  // Process image files with automatic compression
+  const handleImageFiles = async (files: File[]) => {
+    const imgFiles = files.filter(f => f.type.startsWith('image/'));
+    if (imgFiles.length === 0) {
+      showToast('Por favor seleccione archivos de imagen válidos.', 'error');
+      return;
+    }
+
+    if (newTourImages.length + imgFiles.length > 4) {
+      showToast('Se permite un máximo de 4 imágenes por tour. Solo se procesarán las primeras.', 'warning');
+    }
+
+    const availableSlots = 4 - newTourImages.length;
+    const filesToProcess = imgFiles.slice(0, availableSlots);
+
+    if (filesToProcess.length === 0) {
+      showToast('Ya ha alcanzado el límite de 4 imágenes.', 'error');
+      return;
+    }
+
+    showToast(`Comprimiendo y cargando ${filesToProcess.length} imagen(es)...`, 'info');
+
+    const compressedImages: string[] = [];
+    for (const file of filesToProcess) {
+      try {
+        const compressed = await compressImage(file);
+        compressedImages.push(compressed);
+      } catch (err) {
+        console.error('Error al comprimir imagen:', err);
+        showToast(`No se pudo procesar la imagen: ${file.name}`, 'error');
+      }
+    }
+
+    if (compressedImages.length > 0) {
+      setNewTourImages(prev => [...prev, ...compressedImages]);
+      showToast(`${compressedImages.length} imagen(es) agregada(s) con éxito.`, 'success');
+    }
+  };
+
   // Handle new tour package creation or updating
   const handleCreateTour = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1596,7 +1711,8 @@ export default function InteractivePrototype() {
       showToast('El nombre del paquete es requerido.', 'error');
       return;
     }
-    const imgUrl = newTourImg.trim() || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80';
+    const finalImages = newTourImages.length > 0 ? newTourImages : [newTourImg.trim() || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80'];
+    const mainImageUrl = finalImages[0];
 
     if (editingTourId) {
       // UPDATE MODE
@@ -1609,7 +1725,8 @@ export default function InteractivePrototype() {
               precio_adulto: newTourAdultPrice,
               precio_nino: newTourKidPrice,
               descripcion: newTourDesc,
-              imagen: imgUrl,
+              imagen: mainImageUrl,
+              imagenes: finalImages,
               duracion: newTourDuration,
               capacidad_maxima: 12
             })
@@ -1629,7 +1746,8 @@ export default function InteractivePrototype() {
             precioAdulto: newTourAdultPrice,
             precioNino: newTourKidPrice,
             descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
-            imagen: imgUrl,
+            imagen: mainImageUrl,
+            imagenes: finalImages,
             duracion: newTourDuration || 'Todo el día'
           };
         }
@@ -1651,7 +1769,8 @@ export default function InteractivePrototype() {
               precio_adulto: newTourAdultPrice,
               precio_nino: newTourKidPrice,
               descripcion: newTourDesc,
-              imagen: imgUrl,
+              imagen: mainImageUrl,
+              imagenes: finalImages,
               duracion: newTourDuration,
               capacidad_maxima: 12
             });
@@ -1662,14 +1781,16 @@ export default function InteractivePrototype() {
         }
       }
 
-      const newT = {
+      const newT: Tour = {
         id: targetId,
         nombre: newTourName,
         precioAdulto: newTourAdultPrice,
         precioNino: newTourKidPrice,
         descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
-        imagen: imgUrl,
-        duracion: newTourDuration || 'Todo el día'
+        imagen: mainImageUrl,
+        imagenes: finalImages,
+        duracion: newTourDuration || 'Todo el día',
+        capacidadMax: 12
       };
       setTours(prev => [...prev, newT]);
       showToast(`Nuevo paquete "${newTourName}" creado con éxito.`, 'success');
@@ -1681,6 +1802,7 @@ export default function InteractivePrototype() {
     setNewTourKidPrice(15);
     setNewTourDesc('');
     setNewTourImg('');
+    setNewTourImages([]);
     setNewTourDuration('Todo el día');
   };
 
@@ -2839,6 +2961,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   }}
                   className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500 appearance-none"
                 >
+                  <option value="about">🏠 Quiénes Somos</option>
                   <option value="catalog">⛵ Tours Disponibles</option>
                   <option value="booking_form">📝 Reservar en Línea</option>
                   <option value="track">🔍 Consultar Reserva</option>
@@ -2851,6 +2974,18 @@ CREATE TABLE IF NOT EXISTS public.change_history (
 
               {/* Desktop Navigation Tabs */}
               <div className="hidden sm:flex flex-row items-center gap-1.5 w-auto justify-end">
+                <button
+                  onClick={() => {
+                    setClientSubTab('about');
+                    setShowLoginPortal(false);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    clientSubTab === 'about' && !showLoginPortal ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                  id="client-subtab-about"
+                >
+                  Quiénes Somos
+                </button>
                 <button
                   onClick={() => {
                     setClientSubTab('catalog');
@@ -2907,121 +3042,513 @@ CREATE TABLE IF NOT EXISTS public.change_history (
 
             {/* Render Login Portal if requested */}
             {showLoginPortal ? (
-              <div className="max-w-md mx-auto w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xl animate-fade-in my-4">
-                <div className="text-center mb-6">
-                  <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-700 mb-3 border border-slate-200">
-                    <Lock size={20} />
-                  </div>
-                  <h3 className="font-bold text-xl text-slate-950">Acceso de Personal</h3>
-                  <p className="text-xs text-slate-500 mt-1">Ingresa tus credenciales autorizadas de Travel Boca Chica</p>
-                </div>
+              <div className="max-w-md mx-auto w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xl animate-fade-in my-4 text-xs">
+                {showForgotPassword ? (
+                  // FORGOT PASSWORD / RECOVERY VIEW (STEP-BY-STEP OTP)
+                  <div>
+                    {forgotPasswordStep === 'email' && (
+                      <div>
+                        <div className="text-center mb-6">
+                          <div className="w-12 h-12 bg-amber-50 text-amber-600 border border-amber-200 rounded-full flex items-center justify-center mx-auto mb-3">
+                            <HelpCircle size={20} />
+                          </div>
+                          <h3 className="font-bold text-lg text-slate-950">¿Olvidaste tu contraseña?</h3>
+                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                            Ingresa tu correo registrado para recibir un código de verificación por correo electrónico.
+                          </p>
+                        </div>
 
-                {loginError && (
-                  <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                    <span className="font-medium">{loginError}</span>
+                        {loginError && (
+                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                            <span className="font-medium">{loginError}</span>
+                          </div>
+                        )}
+
+                        <form onSubmit={async (e) => {
+                          e.preventDefault();
+                          setLoginError('');
+                          
+                          if (!forgotPasswordEmail.trim()) {
+                            setLoginError('Por favor, ingresa tu correo electrónico.');
+                            return;
+                          }
+
+                          if (isSupabaseConfigured && supabase) {
+                            setForgotPasswordLoading(true);
+                            try {
+                              const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
+                                redirectTo: window.location.origin
+                              });
+
+                              if (error) {
+                                setLoginError(error.message);
+                              } else {
+                                setForgotPasswordStep('code');
+                                showToast('Código de recuperación enviado. Revisa tu correo.', 'success');
+                              }
+                            } catch (err: any) {
+                              console.error('Error reset password:', err);
+                              setLoginError('Ocurrió un error inesperado al enviar el correo.');
+                            } finally {
+                              setForgotPasswordLoading(false);
+                            }
+                          } else {
+                            setLoginError('Supabase no está configurado. Configure las variables de entorno para usar esta función.');
+                          }
+                        }} className="flex flex-col gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
+                            <input 
+                              type="email" 
+                              placeholder="usuario@dominio.com"
+                              value={forgotPasswordEmail}
+                              onChange={(e) => setForgotPasswordEmail(e.target.value)}
+                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                              required
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={forgotPasswordLoading}
+                            className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                          >
+                            <FileText size={14} />
+                            {forgotPasswordLoading ? 'Enviando código...' : 'Enviar código de recuperación'}
+                          </button>
+                        </form>
+                      </div>
+                    )}
+
+                    {forgotPasswordStep === 'code' && (
+                      <div>
+                        <div className="text-center mb-6">
+                          <div className="w-12 h-12 bg-blue-50 text-blue-600 border border-blue-200 rounded-full flex items-center justify-center mx-auto mb-3">
+                            <Lock size={20} />
+                          </div>
+                          <h3 className="font-bold text-lg text-slate-950 font-sans">Verifica tu correo</h3>
+                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                            Hemos enviado un código de recuperación a <strong className="text-slate-800">{forgotPasswordEmail}</strong>. 
+                            Por favor, ingresa el código de 6 dígitos que recibiste.
+                          </p>
+                        </div>
+
+                        {loginError && (
+                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                            <span className="font-medium">{loginError}</span>
+                          </div>
+                        )}
+
+                        <form onSubmit={async (e) => {
+                          e.preventDefault();
+                          setLoginError('');
+
+                          if (!forgotPasswordCode.trim() || forgotPasswordCode.trim().length < 6) {
+                            setLoginError('Por favor, ingresa el código de 6 dígitos completo.');
+                            return;
+                          }
+
+                          if (isSupabaseConfigured && supabase) {
+                            setForgotPasswordLoading(true);
+                            try {
+                              const { data, error } = await supabase.auth.verifyOtp({
+                                email: forgotPasswordEmail.trim(),
+                                token: forgotPasswordCode.trim(),
+                                type: 'recovery'
+                              });
+
+                              if (error) {
+                                setLoginError(error.message === 'Token has expired' || error.message.includes('invalid') ? 'El código ingresado es incorrecto o ha expirado. Por favor, solicite uno nuevo o inténtelo de nuevo.' : error.message);
+                              } else if (data.session) {
+                                setForgotPasswordStep('new_password');
+                                showToast('Código verificado con éxito. Establece tu nueva contraseña.', 'success');
+                              } else {
+                                setLoginError('Ocurrió un error inesperado al verificar el código.');
+                              }
+                            } catch (err: any) {
+                              console.error('Error verifying recovery code:', err);
+                              setLoginError('Ocurrió un error inesperado al verificar el código.');
+                            } finally {
+                              setForgotPasswordLoading(false);
+                            }
+                          } else {
+                            setLoginError('Supabase no está configurado.');
+                          }
+                        }} className="flex flex-col gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-600 mb-1">Código de 6 dígitos</label>
+                            <input 
+                              type="text" 
+                              maxLength={6}
+                              placeholder="000000"
+                              value={forgotPasswordCode}
+                              onChange={(e) => setForgotPasswordCode(e.target.value.replace(/\D/g, ''))}
+                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-center tracking-widest text-lg font-bold text-slate-800 font-mono"
+                              required
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={forgotPasswordLoading}
+                            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                          >
+                            <Check size={14} />
+                            {forgotPasswordLoading ? 'Verificando código...' : 'Verificar código'}
+                          </button>
+                        </form>
+
+                        <div className="mt-4 text-center">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setLoginError('');
+                              setForgotPasswordLoading(true);
+                              try {
+                                const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
+                                  redirectTo: window.location.origin
+                                });
+                                if (error) {
+                                  setLoginError(error.message);
+                                } else {
+                                  showToast('Hemos reenviado el código a tu correo.', 'info');
+                                }
+                              } catch (err) {
+                                setLoginError('Error al reenviar el código.');
+                              } finally {
+                                setForgotPasswordLoading(false);
+                              }
+                            }}
+                            className="text-blue-600 hover:text-blue-800 font-bold transition-colors text-xs"
+                          >
+                            ¿No recibiste el código? Reenviar código
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {forgotPasswordStep === 'new_password' && (
+                      <div>
+                        <div className="text-center mb-6">
+                          <div className="w-12 h-12 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-full flex items-center justify-center mx-auto mb-3">
+                            <Unlock size={20} />
+                          </div>
+                          <h3 className="font-bold text-lg text-slate-950 font-sans">Establecer nueva contraseña</h3>
+                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                            Por favor, ingresa tu nueva contraseña de acceso.
+                          </p>
+                        </div>
+
+                        {loginError && (
+                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                            <span className="font-medium">{loginError}</span>
+                          </div>
+                        )}
+
+                        <form onSubmit={async (e) => {
+                          e.preventDefault();
+                          setLoginError('');
+
+                          if (resetPasswordValue !== resetPasswordConfirmValue) {
+                            setLoginError('Las contraseñas no coinciden.');
+                            return;
+                          }
+
+                          if (resetPasswordValue.length < 6) {
+                            setLoginError('La contraseña debe tener al menos 6 caracteres.');
+                            return;
+                          }
+
+                          if (isSupabaseConfigured && supabase) {
+                            setForgotPasswordLoading(true);
+                            try {
+                              const { error } = await supabase.auth.updateUser({
+                                password: resetPasswordValue
+                              });
+
+                              if (error) {
+                                setLoginError(error.message);
+                              } else {
+                                // Sign out to clear any temporary recovery session
+                                await supabase.auth.signOut();
+                                setForgotPasswordStep('email');
+                                setForgotPasswordCode('');
+                                setForgotPasswordEmail('');
+                                setResetPasswordValue('');
+                                setResetPasswordConfirmValue('');
+                                setShowForgotPassword(false);
+                                showToast('Contraseña actualizada con éxito. Por favor inicia sesión.', 'success');
+                              }
+                            } catch (err: any) {
+                              console.error('Error updating password:', err);
+                              setLoginError('Ocurrió un error inesperado al actualizar la contraseña.');
+                            } finally {
+                              setForgotPasswordLoading(false);
+                            }
+                          } else {
+                            setLoginError('Supabase no está configurado.');
+                          }
+                        }} className="flex flex-col gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-600 mb-1">Nueva Contraseña</label>
+                            <input 
+                              type="password" 
+                              placeholder="Mínimo 6 caracteres"
+                              value={resetPasswordValue}
+                              onChange={(e) => setResetPasswordValue(e.target.value)}
+                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                              required
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmar Contraseña</label>
+                            <input 
+                              type="password" 
+                              placeholder="Mínimo 6 caracteres"
+                              value={resetPasswordConfirmValue}
+                              onChange={(e) => setResetPasswordConfirmValue(e.target.value)}
+                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                              required
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={forgotPasswordLoading}
+                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                          >
+                            <Check size={14} />
+                            {forgotPasswordLoading ? 'Actualizando...' : 'Guardar nueva contraseña'}
+                          </button>
+                        </form>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-2 mt-4 text-center border-t border-slate-100 pt-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowForgotPassword(false);
+                          setLoginError('');
+                          setForgotPasswordSuccess(false);
+                          setForgotPasswordStep('email');
+                          setForgotPasswordCode('');
+                        }}
+                        className="text-slate-600 hover:text-slate-900 text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        ← Regresar al inicio de sesión
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  // STANDARD LOGIN VIEW
+                  <div>
+                    <div className="text-center mb-6">
+                      <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-700 mb-3 border border-slate-200">
+                        <Lock size={20} />
+                      </div>
+                      <h3 className="font-bold text-xl text-slate-950">Acceso de Personal</h3>
+                      <p className="text-xs text-slate-500 mt-1">Ingresa tus credenciales autorizadas de Travel Boca Chica</p>
+                    </div>
+
+                    {loginError && (
+                      <div className="p-3.5 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
+                        <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                        <span className="font-medium">{loginError}</span>
+                      </div>
+                    )}
+
+                    <form onSubmit={async (e) => {
+                      e.preventDefault();
+                      setLoginError('');
+
+                      if (isSupabaseConfigured && supabase) {
+                        try {
+                          const { data, error } = await supabase.auth.signInWithPassword({
+                            email: loginEmail,
+                            password: loginPassword
+                          });
+
+                          if (error) {
+                            let msg = error.message;
+                            if (msg.toLowerCase().includes('invalid login credentials') || msg.toLowerCase().includes('credentials') || msg.toLowerCase().includes('not found')) {
+                              msg = 'El correo electrónico o la contraseña son incorrectos.';
+                            } else if (msg.toLowerCase().includes('email not confirmed')) {
+                              msg = 'Por favor confirme su correo electrónico antes de iniciar sesión.';
+                            } else {
+                              msg = 'No se pudo iniciar sesión. Por favor verifique sus datos.';
+                            }
+                            setLoginError(msg);
+                            return;
+                          }
+
+                          if (data.user) {
+                            const emailLower = loginEmail.toLowerCase();
+                            if (emailLower.includes('admin') || data.user.user_metadata?.role === 'administrador') {
+                              setPersona('administrador');
+                              setAdminSubTab('dashboard');
+                            } else {
+                              setPersona('operador');
+                              setOperatorSubTab('dashboard');
+                            }
+                            setShowLoginPortal(false);
+                            showToast('Sesión iniciada correctamente.', 'success');
+                          }
+                        } catch (err: any) {
+                          console.error('Error in login auth:', err);
+                          setLoginError('Ocurrió un error inesperado al iniciar sesión.');
+                        }
+                      } else {
+                        setLoginError('Supabase no está configurado. Por favor, configure las variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en AI Studio Secrets.');
+                      }
+                    }} className="flex flex-col gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
+                        <input 
+                          type="email" 
+                          placeholder="usuario@dominio.com"
+                          value={loginEmail}
+                          onChange={(e) => setLoginEmail(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between items-center mb-1">
+                          <label className="block text-xs font-semibold text-slate-600">Contraseña</label>
+                        </div>
+                        <input 
+                          type="password" 
+                          placeholder="••••••••"
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                          required
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                      >
+                        <Unlock size={14} />
+                        Iniciar Sesión
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowLoginPortal(false);
+                          setLoginError('');
+                        }}
+                        className="text-center text-slate-500 hover:text-slate-800 text-xs font-semibold mt-2 cursor-pointer"
+                      >
+                        Cancelar y Volver
+                      </button>
+                    </form>
                   </div>
                 )}
-
-                <form onSubmit={async (e) => {
-                  e.preventDefault();
-                  setLoginError('');
-
-                  if (isSupabaseConfigured && supabase) {
-                    try {
-                      const { data, error } = await supabase.auth.signInWithPassword({
-                        email: loginEmail,
-                        password: loginPassword
-                      });
-
-                      if (error) {
-                        let msg = error.message;
-                        if (msg.toLowerCase().includes('invalid login credentials') || msg.toLowerCase().includes('credentials') || msg.toLowerCase().includes('not found')) {
-                          msg = 'El correo electrónico o la contraseña son incorrectos.';
-                        } else if (msg.toLowerCase().includes('email not confirmed')) {
-                          msg = 'Por favor confirme su correo electrónico antes de iniciar sesión.';
-                        } else {
-                          msg = 'No se pudo iniciar sesión. Por favor verifique sus datos.';
-                        }
-                        setLoginError(msg);
-                        return;
-                      }
-
-                      if (data.user) {
-                        const emailLower = loginEmail.toLowerCase();
-                        if (emailLower.includes('admin') || data.user.user_metadata?.role === 'administrador') {
-                          setPersona('administrador');
-                          setAdminSubTab('dashboard');
-                        } else {
-                          setPersona('operador');
-                          setOperatorSubTab('dashboard');
-                        }
-                        setShowLoginPortal(false);
-                        showToast('Sesión iniciada correctamente.', 'success');
-                      }
-                    } catch (err: any) {
-                      console.error('Error in login auth:', err);
-                      setLoginError('Ocurrió un error inesperado al iniciar sesión.');
-                    }
-                  } else {
-                    setLoginError('Supabase no está configurado. Por favor, configure las variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en AI Studio Secrets.');
-                  }
-                }} className="flex flex-col gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Correo Electrónico</label>
-                    <input 
-                      type="email" 
-                      placeholder="usuario@dominio.com"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Contraseña</label>
-                    <input 
-                      type="password" 
-                      placeholder="••••••••"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
-                      required
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
-                  >
-                    <Unlock size={14} />
-                    Iniciar Sesión
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowLoginPortal(false);
-                      setLoginError('');
-                    }}
-                    className="text-center text-slate-500 hover:text-slate-800 text-xs font-semibold mt-2"
-                  >
-                    Cancelar y Volver
-                  </button>
-                </form>
               </div>
             ) : (
               <>
                 {/* View switcher */}
+                {clientSubTab === 'about' && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-6 md:p-8 shadow-sm flex flex-col gap-6 md:gap-8 max-w-4xl mx-auto">
+                    {/* Hero Intro */}
+                    <div className="flex flex-col md:flex-row items-center gap-6 pb-6 border-b border-slate-100">
+                      <div className="flex-1 flex flex-col gap-3.5 text-center md:text-left">
+                        <span className="inline-flex self-center md:self-start px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-sky-50 text-sky-700 border border-sky-100">
+                          Operador Oficial Autorizado
+                        </span>
+                        <h3 className="font-extrabold text-slate-900 text-2xl md:text-3xl leading-tight tracking-tight">
+                          Travel Boca Chica
+                        </h3>
+                        <p className="text-slate-600 text-sm md:text-base leading-relaxed">
+                          Travel Boca Chica es una empresa líder de gestión de reservas turísticas del <strong>Golfo de Chiriquí</strong>. Facilitamos y optimizamos toda la logística para que disfrute de una aventura marina incomparable, conectándole con capitanes certificados, lanchas seguras y las islas más paradisíacas de la región.
+                        </p>
+                      </div>
+                      <div className="w-full md:w-80 shrink-0 aspect-[4/3] rounded-xl overflow-hidden shadow-md">
+                        <img 
+                          src="https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=800&q=80" 
+                          alt="Golfo de Chiriquí Boca Chica" 
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Features Bento Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/50 flex flex-col gap-2">
+                        <div className="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center text-sm">
+                          ⛵
+                        </div>
+                        <h4 className="font-bold text-slate-800 text-sm">Flota Certificada</h4>
+                        <p className="text-xs text-slate-500 leading-normal">
+                          Acceso a lanchas inspeccionadas con chalecos salvavidas y todas las medidas de seguridad reglamentarias.
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/50 flex flex-col gap-2">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm">
+                          👤
+                        </div>
+                        <h4 className="font-bold text-slate-800 text-sm">Capitanes Locales</h4>
+                        <p className="text-xs text-slate-500 leading-normal">
+                          Nuestros guías y capitanes son expertos locales con años de experiencia navegando las aguas de Chiriquí.
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/50 flex flex-col gap-2">
+                        <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-sm">
+                          💳
+                        </div>
+                        <h4 className="font-bold text-slate-800 text-sm">Reserva y Pago Ágil</h4>
+                        <p className="text-xs text-slate-500 leading-normal">
+                          Realice abonos seguros vía ACH o Yappy con validación directa de comprobantes en tiempo real por WhatsApp.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Quick Info & Call To Actions */}
+                    <div className="bg-sky-50/70 border border-sky-100/80 rounded-xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <div className="text-center sm:text-left">
+                        <h4 className="font-bold text-slate-900 text-sm">¿Listo para explorar el Golfo de Chiriquí?</h4>
+                        <p className="text-xs text-slate-600 mt-0.5">Explore nuestras excursiones disponibles y reserve su cupo hoy mismo.</p>
+                      </div>
+                      <div className="flex gap-2.5 shrink-0">
+                        <button
+                          onClick={() => setClientSubTab('catalog')}
+                          className="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg transition-colors shadow flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Compass size={14} />
+                          Ver Excursiones
+                        </button>
+                        <button
+                          onClick={() => setClientSubTab('booking_form')}
+                          className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors shadow flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Calendar size={14} />
+                          Reservar Directo
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {clientSubTab === 'catalog' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {tours.map((tour) => (
                   <div key={tour.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col">
-                    <img 
-                      src={tour.imagen} 
-                      alt={tour.nombre} 
-                      className="h-48 w-full object-cover" 
-                      referrerPolicy="no-referrer"
+                    <ImageCarousel 
+                      images={tour.imagenes || (tour.imagen ? [tour.imagen] : [])} 
+                      className="h-48 w-full" 
+                      autoPlay={true} 
+                      autoPlayInterval={4500} 
                     />
                     <div className="p-5 flex flex-col flex-1 gap-3">
                       <div className="flex items-start justify-between gap-2">
@@ -5813,6 +6340,7 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                   setNewTourKidPrice(t.precioNino);
                                   setNewTourDesc(t.descripcion || '');
                                   setNewTourImg(t.imagen || '');
+                                  setNewTourImages(t.imagenes || (t.imagen ? [t.imagen] : []));
                                   setNewTourDuration(t.duracion || 'Todo el día');
                                   // Scroll slightly or just let them edit
                                   showToast(`Editando publicación "${t.nombre}". Modifique los campos abajo.`, 'info');
@@ -5972,23 +6500,116 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                           id="admin-new-tour-desc"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          placeholder="Duración (Ej. 4 Horas)"
-                          value={newTourDuration}
-                          onChange={(e) => setNewTourDuration(e.target.value)}
-                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
-                          id="admin-new-tour-duration"
-                        />
-                        <input
-                          type="text"
-                          placeholder="URL Imagen (Opcional)"
-                          value={newTourImg}
-                          onChange={(e) => setNewTourImg(e.target.value)}
-                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
-                          id="admin-new-tour-image"
-                        />
+                      <div className="flex flex-col gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Duración del Tour</label>
+                          <input
+                            type="text"
+                            placeholder="Ej. 4 Horas, Todo el día"
+                            value={newTourDuration}
+                            onChange={(e) => setNewTourDuration(e.target.value)}
+                            className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                            id="admin-new-tour-duration"
+                          />
+                        </div>
+
+                        {/* Drag and Drop Uploader */}
+                        <div className="flex flex-col gap-2 bg-white border border-slate-200 p-3 rounded-xl shadow-sm">
+                          <div className="flex justify-between items-center">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">Imágenes del Tour (Máx 4)</label>
+                            <span className="text-[10px] font-extrabold text-sky-600 font-mono bg-sky-50 px-1.5 py-0.5 rounded border border-sky-100">{newTourImages.length} / 4</span>
+                          </div>
+
+                          <div 
+                            onDragOver={(e) => { e.preventDefault(); }}
+                            onDrop={async (e) => {
+                              e.preventDefault();
+                              const files = Array.from(e.dataTransfer.files) as File[];
+                              await handleImageFiles(files);
+                            }}
+                            className="border border-dashed border-slate-200 hover:border-sky-400 bg-slate-50 hover:bg-slate-50/50 p-4 rounded-lg flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-all duration-200 group"
+                            onClick={() => document.getElementById('tour-file-uploader')?.click()}
+                          >
+                            <Upload size={18} className="text-slate-400 group-hover:text-sky-500 group-hover:scale-115 transition-transform duration-200" />
+                            <span className="text-xs font-semibold text-slate-600">Suelte hasta 4 imágenes aquí o haga clic</span>
+                            <span className="text-[9px] text-slate-400 font-medium">Formatos soportados: JPG, PNG, WEBP (Compresión Automática)</span>
+                            <input 
+                              type="file" 
+                              id="tour-file-uploader" 
+                              multiple 
+                              accept="image/*" 
+                              className="hidden" 
+                              onChange={async (e) => {
+                                const files = e.target.files ? (Array.from(e.target.files) as File[]) : [];
+                                await handleImageFiles(files);
+                              }}
+                            />
+                          </div>
+
+                          {/* Fallback Paste URL input */}
+                          <div className="flex flex-col gap-1 mt-1">
+                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">O agregue una URL externa</span>
+                            <div className="flex gap-1">
+                              <input
+                                type="text"
+                                placeholder="Pegar URL de Imagen (Opcional)"
+                                value={newTourImg}
+                                onChange={(e) => setNewTourImg(e.target.value)}
+                                className="flex-1 bg-slate-50 border p-1.5 rounded text-[11px] text-slate-800 focus:bg-white"
+                                id="admin-new-tour-image"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (newTourImg.trim()) {
+                                    if (newTourImages.length >= 4) {
+                                      showToast('Solo se permiten hasta 4 imágenes por tour.', 'error');
+                                      return;
+                                    }
+                                    setNewTourImages(prev => [...prev, newTourImg.trim()]);
+                                    setNewTourImg('');
+                                    showToast('Imagen por URL agregada al carrusel.', 'success');
+                                  } else {
+                                    showToast('Pegue una URL de imagen válida primero.', 'warning');
+                                  }
+                                }}
+                                className="px-3 bg-slate-900 text-white rounded text-xs hover:bg-slate-850 font-bold transition-colors cursor-pointer"
+                              >
+                                Añadir
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Interactive preview of the carousel inside editing form */}
+                          {newTourImages.length > 0 && (
+                            <div className="flex flex-col gap-1.5 mt-2 pt-2 border-t border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Vista Previa del Carrusel (Interactiva)</span>
+                              <ImageCarousel images={newTourImages} className="h-28 rounded-lg border shadow-inner w-full" autoPlay={false} />
+                            </div>
+                          )}
+
+                          {/* Grid of thumbnails with individual delete actions */}
+                          {newTourImages.length > 0 && (
+                            <div className="grid grid-cols-4 gap-1.5 mt-1 pt-1.5">
+                              {newTourImages.map((img, index) => (
+                                <div key={index} className="relative aspect-[4/3] rounded border border-slate-100 overflow-hidden bg-slate-100 group">
+                                  <img src={img} className="w-full h-full object-cover" alt="" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setNewTourImages(prev => prev.filter((_, i) => i !== index));
+                                      showToast('Imagen eliminada de la lista.', 'info');
+                                    }}
+                                    className="absolute top-1 right-1 w-4 h-4 bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center rounded-full text-xs transition-colors shadow"
+                                    title="Eliminar de la lista"
+                                  >
+                                    &times;
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div className="flex gap-2 mt-1">
                         {editingTourId && (
@@ -7131,6 +7752,137 @@ CREATE TABLE IF NOT EXISTS public.change_history (
             </div>
           );
         })()}
+
+        {/* ========================================================================= */}
+        {/* RESTABLECER CONTRASEÑA MODAL (RECOVERY FLOW) */}
+        {/* ========================================================================= */}
+        {showResetPasswordModal && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto animate-fade-in" id="reset-password-modal-overlay">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden flex flex-col my-8 animate-scale-in text-xs">
+              {/* Modal Header */}
+              <div className="bg-slate-950 text-white p-4 flex justify-between items-center">
+                <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px]">
+                  <Unlock className="text-amber-400" size={16} />
+                  <span>Restablecer Contraseña</span>
+                </div>
+                <button 
+                  onClick={async () => {
+                    if (isSupabaseConfigured && supabase) {
+                      await supabase.auth.signOut();
+                    }
+                    setShowResetPasswordModal(false);
+                  }}
+                  className="p-1 hover:bg-white/10 rounded-full text-slate-300 transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <form onSubmit={async (e) => {
+                e.preventDefault();
+                setLoginError('');
+
+                if (resetPasswordValue !== resetPasswordConfirmValue) {
+                  setLoginError('Las contraseñas no coinciden.');
+                  return;
+                }
+
+                if (resetPasswordValue.length < 6) {
+                  setLoginError('La contraseña debe tener al menos 6 caracteres.');
+                  return;
+                }
+
+                if (isSupabaseConfigured && supabase) {
+                  setResetPasswordLoading(true);
+                  try {
+                    const { error } = await supabase.auth.updateUser({
+                      password: resetPasswordValue
+                    });
+
+                    if (error) {
+                      setLoginError(error.message);
+                    } else {
+                      // Sign out to enforce logging in with the brand new password
+                      await supabase.auth.signOut();
+                      setShowResetPasswordModal(false);
+                      setResetPasswordValue('');
+                      setResetPasswordConfirmValue('');
+                      showToast('Contraseña restablecida con éxito. Inicia sesión con tus nuevas credenciales.', 'success');
+                      setShowLoginPortal(true);
+                      setShowForgotPassword(false);
+                    }
+                  } catch (err: any) {
+                    console.error('Error updating password:', err);
+                    setLoginError('Ocurrió un error inesperado al actualizar la contraseña.');
+                  } finally {
+                    setResetPasswordLoading(false);
+                  }
+                } else {
+                  setLoginError('Supabase no está configurado.');
+                }
+              }} className="p-6 flex flex-col gap-4">
+                <p className="text-slate-600 leading-relaxed">
+                  Estás a un paso de recuperar el acceso. Ingresa tu nueva contraseña a continuación.
+                </p>
+
+                {loginError && (
+                  <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs flex gap-1.5 items-start">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span className="font-medium">{loginError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nueva Contraseña</label>
+                  <input 
+                    type="password" 
+                    placeholder="Mínimo 6 caracteres"
+                    value={resetPasswordValue}
+                    onChange={(e) => setResetPasswordValue(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmar Nueva Contraseña</label>
+                  <input 
+                    type="password" 
+                    placeholder="Repite la contraseña"
+                    value={resetPasswordConfirmValue}
+                    onChange={(e) => setResetPasswordConfirmValue(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-sm text-slate-800"
+                    required
+                  />
+                </div>
+
+                <div className="flex gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (isSupabaseConfigured && supabase) {
+                        await supabase.auth.signOut();
+                      }
+                      setShowResetPasswordModal(false);
+                    }}
+                    className="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-lg transition-colors cursor-pointer text-xs"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetPasswordLoading}
+                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow cursor-pointer text-xs"
+                  >
+                    <Check size={14} />
+                    {resetPasswordLoading ? 'Guardando...' : 'Establecer Contraseña'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* ========================================================================= */}
         {/* REGISTRAR ABONO / PAGO MANUAL MODAL */}

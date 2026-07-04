@@ -28,6 +28,7 @@ export interface Tour {
   precioNino: number;
   capacidadMax: number;
   imagen: string;
+  imagenes?: string[];
 }
 
 export interface Lancha {
