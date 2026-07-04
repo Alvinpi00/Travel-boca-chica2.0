@@ -96,6 +96,7 @@ export default function InteractivePrototype() {
   const [clientSubTab, setClientSubTab] = useState<'about' | 'catalog' | 'booking_form' | 'track' | 'success'>('about');
   const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
   const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'resources' | 'reports'>('dashboard');
+  const [agendaSubTab, setAgendaSubTab] = useState<'tabla' | 'comprobantes'>('tabla');
 
   // --- OFFLINE SYNC QUEUE STATE AND LOGIC ---
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(0);
@@ -419,6 +420,7 @@ export default function InteractivePrototype() {
             comprobanteUrl: b.comprobante_url || undefined,
             comprobanteName: b.comprobante_nombre || undefined,
             comprobanteType: b.comprobante_tipo || undefined,
+            pagos: b.pagos ? (typeof b.pagos === 'string' ? JSON.parse(b.pagos) : b.pagos) : [],
             lanchaId: b.lancha_id || undefined,
             guiaId: b.guia_id || undefined,
             mensajeRechazo: b.mensaje_rechazo || undefined,
@@ -576,12 +578,13 @@ export default function InteractivePrototype() {
         if (existingCli) {
           dbClientId = existingCli.id;
         } else {
+          const uniqueEmail = clientEmail || `${clientName.toLowerCase().replace(/\s+/g, '')}_${clientPhone.replace(/\D/g, '') || Math.floor(1000 + Math.random() * 9000)}@gmail.com`;
           const { data: newCli, error: cliErr } = await supabase
             .from('clients')
             .insert({
               nombre: clientName,
               telefono: clientPhone,
-              email: clientEmail || `${clientName.toLowerCase().replace(/\s+/g, '')}@gmail.com`
+              email: uniqueEmail
             })
             .select('id')
             .single();
@@ -616,8 +619,8 @@ export default function InteractivePrototype() {
         if (bkErr) throw bkErr;
       } catch (err: any) {
         console.error('Error insertando reserva en el servidor:', err);
-        showToast('Error de conexión con el servidor. Por favor, intente de nuevo.', 'error');
-        return;
+        const errMsg = err?.message || err?.details || JSON.stringify(err);
+        showToast(`Nota: Guardado localmente. Error en Supabase: ${errMsg.substring(0, 80)}. ¿Ejecutó el script SQL con ALTER TABLE?`, 'warning');
       }
     }
 
@@ -693,11 +696,10 @@ export default function InteractivePrototype() {
           .eq('id', bookingId);
 
         if (error) throw error;
-      } catch (err) {
+      } catch (err: any) {
         console.error('Error subiendo comprobante al servidor:', err);
-        showToast('Error de conexión al subir el comprobante. Por favor, intente de nuevo.', 'error');
-        setUploadProgress(false);
-        return;
+        const errMsg = err?.message || err?.details || JSON.stringify(err);
+        showToast(`Nota: Guardado localmente. Error en Supabase: ${errMsg.substring(0, 80)}.`, 'warning');
       }
     }
 
@@ -788,10 +790,10 @@ export default function InteractivePrototype() {
           })
           .eq('id', bookingId);
         if (error) throw error;
-      } catch (err) {
+      } catch (err: any) {
         console.error('Error registrando abono en Supabase:', err);
-        showToast('Error de conexión al guardar los datos del abono.', 'error');
-        return;
+        const errMsg = err?.message || err?.details || JSON.stringify(err);
+        showToast(`Nota: Guardado localmente. Error en Supabase: ${errMsg.substring(0, 80)}.`, 'warning');
       }
     }
 
@@ -884,24 +886,50 @@ export default function InteractivePrototype() {
       comentarios: notes || undefined
     };
 
+    const initialPagosListForSync = [...(booking.pagos || [])];
+    if (initialPagosListForSync.length === 0 && booking.comprobanteUrl) {
+      initialPagosListForSync.push({
+        id: 'legacy-pago-1',
+        fecha: booking.fechaCreacion,
+        monto: booking.abono,
+        metodo: booking.metodoPago,
+        comprobanteUrl: booking.comprobanteUrl,
+        comprobanteName: booking.comprobanteName,
+        comprobanteType: booking.comprobanteType,
+        estado: 'aprobado'
+      });
+    }
+    const updatedPagosListForSync = [...initialPagosListForSync, newPagoObj];
+
     // Save to server if configured
     if (isSupabaseConfigured && supabase) {
       try {
+        const payload: any = {
+          estado: 'pendiente_validacion',
+          comprobante_url: fileUrl || booking.comprobanteUrl,
+          comprobante_nombre: fileName || booking.comprobanteName,
+          mensaje_rechazo: null,
+          pagos: JSON.stringify(updatedPagosListForSync)
+        };
+
         const { error } = await supabase
           .from('bookings')
-          .update({
-            estado: 'pendiente_validacion',
-            comprobante_url: fileUrl || booking.comprobanteUrl,
-            comprobante_nombre: fileName || booking.comprobanteName,
-            mensaje_rechazo: null
-          })
+          .update(payload)
           .eq('id', bookingId);
-        if (error) throw error;
-      } catch (err) {
+
+        if (error) {
+          console.warn('Fallo al actualizar con pagos, reintentando sin pagos...', error);
+          const { pagos, ...payloadNoPagos } = payload;
+          const { error: retryError } = await supabase
+            .from('bookings')
+            .update(payloadNoPagos)
+            .eq('id', bookingId);
+          if (retryError) throw retryError;
+        }
+      } catch (err: any) {
         console.error('Error enviando abono de cliente:', err);
-        showToast('Error de conexión al subir su abono.', 'error');
-        setUploadProgress(false);
-        return;
+        const errMsg = err?.message || err?.details || JSON.stringify(err);
+        showToast(`Nota: Guardado localmente. Error en Supabase: ${errMsg.substring(0, 80)}.`, 'warning');
       }
     }
 
@@ -1353,6 +1381,76 @@ export default function InteractivePrototype() {
       return dateA.localeCompare(dateB);
     });
   }, [bookings, opSearchTerm, opStatusFilter]);
+
+  const allPayments = useMemo(() => {
+    const list: any[] = [];
+    bookings.forEach(b => {
+      // 1. Check pagos array
+      if (b.pagos && b.pagos.length > 0) {
+        b.pagos.forEach((p, idx) => {
+          list.push({
+            bookingId: b.id,
+            clienteNombre: b.nombreCliente,
+            monto: p.monto,
+            metodo: p.metodo,
+            fecha: p.fecha || b.fechaCreacion || b.fechaTour,
+            comprobanteUrl: p.comprobanteUrl,
+            comprobanteName: p.comprobanteName || `Abono-${b.id}`,
+            pagoIdx: idx + 1,
+            bookingEstado: b.estado,
+            fechaTour: b.fechaTour,
+            estadoPago: p.estado
+          });
+        });
+      } else if (b.abono > 0) {
+        // 2. Fallback if there's no pagos array but there's a legacy abono/comprobanteUrl or metodoPago
+        list.push({
+          bookingId: b.id,
+          clienteNombre: b.nombreCliente,
+          monto: b.abono,
+          metodo: b.metodoPago || 'Yappy',
+          fecha: b.fechaCreacion || b.fechaTour,
+          comprobanteUrl: b.comprobanteUrl,
+          comprobanteName: b.comprobanteName || `Comprobante-${b.id}`,
+          pagoIdx: 1,
+          bookingEstado: b.estado,
+          fechaTour: b.fechaTour,
+          estadoPago: b.estado === 'pendiente_validacion' ? 'pendiente' : 'aprobado'
+        });
+      }
+    });
+
+    // Sort them by date descending (newest first)
+    return list.sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
+  }, [bookings]);
+
+  const paymentsGroupedByDate = useMemo(() => {
+    const groups: { [key: string]: any[] } = {};
+    allPayments.forEach(p => {
+      let dateStr = 'Sin Fecha';
+      if (p.fecha) {
+        try {
+          const d = new Date(p.fecha);
+          if (!isNaN(d.getTime())) {
+            dateStr = d.toISOString().split('T')[0];
+          }
+        } catch (e) {}
+      }
+      if (!groups[dateStr]) {
+        groups[dateStr] = [];
+      }
+      groups[dateStr].push(p);
+    });
+    return groups;
+  }, [allPayments]);
+
+  const sortedPaymentDates = useMemo(() => {
+    return Object.keys(paymentsGroupedByDate).sort((a, b) => {
+      if (a === 'Sin Fecha') return 1;
+      if (b === 'Sin Fecha') return -1;
+      return new Date(b).getTime() - new Date(a).getTime();
+    });
+  }, [paymentsGroupedByDate]);
 
   // Handle manual client creation or update
   const handleCreateClientManual = (e: React.FormEvent) => {
@@ -1950,7 +2048,7 @@ export default function InteractivePrototype() {
       try {
         const basePayload: any = {
           id: uniqueId,
-          cliente_id: selectedExistingClient?.id || null,
+          client_id: selectedExistingClient?.id || null,
           nombre_cliente: name,
           telefono_cliente: phone,
           email_cliente: email || null,
@@ -1989,10 +2087,10 @@ export default function InteractivePrototype() {
             .insert(basePayload);
           if (retryError) throw retryError;
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error('Error insertando manual booking en Supabase:', err);
-        showToast('Error de conexión al guardar la reserva en la base de datos.', 'error');
-        return;
+        const errMsg = err?.message || err?.details || JSON.stringify(err);
+        showToast(`Nota: Guardado localmente. Error en Supabase: ${errMsg.substring(0, 80)}.`, 'warning');
       }
     }
 
@@ -2295,9 +2393,21 @@ export default function InteractivePrototype() {
   // Setup validation state when a booking is selected
   const handleSelectValidation = (booking: Booking) => {
     setSelectedValidationBooking(booking);
-    setValAbono(booking.costoTotal * 0.50); // Propose 50% abono by default
-    setValBoatId('');
-    setValGuideId('');
+    
+    // Propose the next abono.
+    const pendingAmount = (booking.pagos || [])
+      .filter(p => p.estado === 'pendiente')
+      .reduce((sum, p) => sum + p.monto, 0);
+
+    // If the booking already has an abono, propose previous abono + pending amount.
+    // Otherwise, propose pending amount if greater than 0, else default to 50% of total.
+    const proposedAbono = booking.abono > 0
+      ? booking.abono + pendingAmount
+      : (pendingAmount > 0 ? pendingAmount : booking.costoTotal * 0.50);
+
+    setValAbono(proposedAbono);
+    setValBoatId(booking.lanchaId || '');
+    setValGuideId(booking.guiaId || '');
     setValMessage('');
   };
 
@@ -2440,6 +2550,27 @@ export default function InteractivePrototype() {
     const timestamp = new Date().toISOString();
     const isTotalPaid = valAbono >= selectedValidationBooking.costoTotal;
 
+    const updatedPagos = (selectedValidationBooking.pagos || []).map(p => {
+      if (p.estado === 'pendiente') {
+        return { ...p, estado: 'aprobado' as const };
+      }
+      return p;
+    });
+
+    const list = [...updatedPagos];
+    if (list.length === 0 && selectedValidationBooking.comprobanteUrl) {
+      list.push({
+        id: 'legacy-pago-1',
+        fecha: selectedValidationBooking.fechaCreacion,
+        monto: selectedValidationBooking.abono,
+        metodo: selectedValidationBooking.metodoPago || 'Yappy',
+        comprobanteUrl: selectedValidationBooking.comprobanteUrl,
+        comprobanteName: selectedValidationBooking.comprobanteName,
+        comprobanteType: selectedValidationBooking.comprobanteType,
+        estado: 'aprobado'
+      });
+    }
+
     if (isSupabaseConfigured && supabase) {
       try {
         const basePayload: any = {
@@ -2447,10 +2578,11 @@ export default function InteractivePrototype() {
           abono: valAbono,
           saldo_pendiente: Math.max(0, selectedValidationBooking.costoTotal - valAbono),
           lancha_id: valBoatId,
-          guia_id: valGuideId
+          guia_id: valGuideId,
+          pagos: JSON.stringify(list)
         };
 
-        const { error } = await supabase
+        let { error } = await supabase
           .from('bookings')
           .update({
             ...basePayload,
@@ -2459,10 +2591,14 @@ export default function InteractivePrototype() {
           .eq('id', selectedValidationBooking.id);
 
         if (error) {
-          console.warn('Fallo al actualizar con mensaje_confirmacion, reintentando con columnas básicas...', error);
+          console.warn('Fallo al actualizar con pagos/mensaje_confirmacion, reintentando sin pagos...', error);
+          const { pagos, ...basePayloadNoPagos } = basePayload;
           const { error: retryError } = await supabase
             .from('bookings')
-            .update(basePayload)
+            .update({
+              ...basePayloadNoPagos,
+              mensaje_confirmacion: valMessage || null
+            })
             .eq('id', selectedValidationBooking.id);
           if (retryError) throw retryError;
         }
@@ -2482,6 +2618,7 @@ export default function InteractivePrototype() {
           saldoPendiente: Math.max(0, b.costoTotal - valAbono),
           lanchaId: valBoatId,
           guiaId: valGuideId,
+          pagos: list,
           mensajeConfirmacion: valMessage || undefined,
           historialCambios: [
             ...(b.historialCambios || []),
@@ -2766,7 +2903,8 @@ CREATE TABLE IF NOT EXISTS public.tours (
     precio_adulto NUMERIC(10, 2) NOT NULL,
     precio_nino NUMERIC(10, 2) NOT NULL,
     capacidad_maxima INT NOT NULL,
-    imagen TEXT
+    imagen TEXT,
+    imagenes TEXT[] DEFAULT '{}'::text[]
 );
 
 CREATE TABLE IF NOT EXISTS public.boats (
@@ -2813,7 +2951,19 @@ CREATE TABLE IF NOT EXISTS public.change_history (
     fecha TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     usuario VARCHAR(100) NOT NULL,
     accion TEXT NOT NULL
-);`;
+);
+
+-- DESACTIVAR RLS (Row Level Security) para pruebas libres en Prototipo
+ALTER TABLE public.clients DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tours DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.boats DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guides DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bookings DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
+
+-- SI YA TENÍAS LAS TABLAS CREADAS, EJECUTA ESTO PARA AGREGAR EL SOPORTE DE MÚLTIPLES IMÁGENES:
+-- ALTER TABLE public.tours ADD COLUMN IF NOT EXISTS imagenes TEXT[] DEFAULT '{}'::text[];
+`;
                             navigator.clipboard.writeText(sqlText);
                             showToast('Código SQL copiado al portapapeles.', 'success');
                           }}
@@ -2843,7 +2993,8 @@ CREATE TABLE IF NOT EXISTS public.tours (
     precio_adulto NUMERIC(10, 2) NOT NULL,
     precio_nino NUMERIC(10, 2) NOT NULL,
     capacidad_maxima INT NOT NULL,
-    imagen TEXT
+    imagen TEXT,
+    imagenes TEXT[] DEFAULT '{}'::text[]
 );
 
 -- 3. Lanchas
@@ -2894,7 +3045,18 @@ CREATE TABLE IF NOT EXISTS public.change_history (
     fecha TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     usuario VARCHAR(100) NOT NULL,
     accion TEXT NOT NULL
-);`}
+);
+
+-- DESACTIVAR RLS (Row Level Security) para pruebas libres en Prototipo
+ALTER TABLE public.clients DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tours DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.boats DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guides DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bookings DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
+
+-- SI YA TENÍAS LAS TABLAS CREADAS, EJECUTA ESTO PARA AGREGAR EL SOPORTE DE MÚLTIPLES IMÁGENES:
+-- ALTER TABLE public.tours ADD COLUMN IF NOT EXISTS imagenes TEXT[] DEFAULT '{}'::text[];`}
                       </div>
                     </div>
                   </div>
@@ -4235,7 +4397,6 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                     >
                                       <option value="Yappy">Yappy</option>
                                       <option value="ACH">Transferencia ACH</option>
-                                      <option value="Efectivo">Efectivo</option>
                                     </select>
                                   </div>
 
@@ -5639,6 +5800,14 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                               <div>
                                 <h5 className="font-black text-slate-900 text-sm">Auditor de Pago: {selectedValidationBooking.id}</h5>
                                 <p className="text-[10px] text-slate-400 mt-0.5">Cargado el {selectedValidationBooking.fechaCreacion.split('T')[0]}</p>
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                    📅 Fecha del viaje: {selectedValidationBooking.fechaTour}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                    ⏰ Salida: {selectedValidationBooking.horaSalida}
+                                  </span>
+                                </div>
                               </div>
                               <span className="text-xs font-bold bg-white px-2.5 py-1 rounded border">Costo Total: <span className="font-mono text-slate-900 font-bold">${selectedValidationBooking.costoTotal.toFixed(2)}</span></span>
                             </div>
@@ -5726,6 +5895,77 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                                  </div>
                                )}
                              </div>
+
+                            {/* Historial de Abonos y Comprobantes de esta Reserva */}
+                            <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col gap-3 shadow-sm">
+                              <span className="block text-[10px] font-bold text-slate-500 uppercase">Detalle de Abonos y Transferencias de esta Reserva</span>
+                              <div className="flex flex-col gap-2 max-h-[220px] overflow-y-auto pr-1">
+                                {(() => {
+                                  const pList = [...(selectedValidationBooking.pagos || [])];
+                                  if (pList.length === 0 && selectedValidationBooking.comprobanteUrl) {
+                                    pList.push({
+                                      id: 'legacy-pago-1',
+                                      fecha: selectedValidationBooking.fechaCreacion,
+                                      monto: selectedValidationBooking.abono || (selectedValidationBooking.costoTotal * 0.5),
+                                      metodo: selectedValidationBooking.metodoPago || 'Yappy',
+                                      comprobanteUrl: selectedValidationBooking.comprobanteUrl,
+                                      comprobanteName: selectedValidationBooking.comprobanteName,
+                                      comprobanteType: selectedValidationBooking.comprobanteType,
+                                      estado: selectedValidationBooking.estado === 'pendiente_validacion' ? 'pendiente' : 'aprobado'
+                                    });
+                                  }
+
+                                  if (pList.length === 0) {
+                                    return (
+                                      <div className="text-center py-2 text-slate-400 text-xs italic">
+                                        No se han registrado abonos para esta reserva todavía.
+                                      </div>
+                                    );
+                                  }
+
+                                  return pList.map((p, idx) => {
+                                    const isPend = p.estado === 'pendiente';
+                                    return (
+                                      <div key={p.id || idx} className={`p-2 rounded border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${isPend ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50 border-slate-100'}`}>
+                                        <div className="flex flex-col gap-0.5">
+                                          <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                                            <span>Abono #{idx + 1}:</span>
+                                            <span className="font-mono text-emerald-600 font-extrabold">${p.monto.toFixed(2)}</span>
+                                            <span className={`px-1.5 py-0.2 rounded text-[8px] font-bold uppercase ${
+                                              p.estado === 'aprobado' ? 'bg-emerald-100 text-emerald-800' :
+                                              p.estado === 'rechazado' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                                            }`}>
+                                              {p.estado === 'pendiente' ? 'pendiente' : p.estado}
+                                            </span>
+                                          </div>
+                                          <div className="text-[10px] text-slate-400">
+                                            Método: <span className="font-semibold text-slate-600">{p.metodo}</span> | Fecha: {new Date(p.fecha).toLocaleDateString()}
+                                          </div>
+                                          {p.comentarios && (
+                                            <div className="text-[10px] text-slate-500 italic">
+                                              "{p.comentarios}"
+                                            </div>
+                                          )}
+                                        </div>
+                                        {p.comprobanteUrl && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setLightboxUrl(p.comprobanteUrl!);
+                                              setLightboxTitle(p.comprobanteName || `Comprobante Abono-${idx + 1}`);
+                                            }}
+                                            className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border rounded text-[10px] font-bold flex items-center gap-1 self-start sm:self-auto cursor-pointer"
+                                          >
+                                            <Eye size={10} />
+                                            Ver Comprobante
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  });
+                                })()}
+                              </div>
+                            </div>
 
                             {/* Logistics and authorization form */}
                             <form onSubmit={handleConfirmValidation} className="flex flex-col gap-3">
@@ -6656,7 +6896,10 @@ CREATE TABLE IF NOT EXISTS public.change_history (
             {adminSubTab === 'bookings' && (
               <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pb-4 border-b">
-                  <h4 className="font-bold text-slate-900 text-sm">Buscador y Agenda de Reservas (Administrador)</h4>
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">Buscador y Agenda de Reservas (Administrador)</h4>
+                    <p className="text-[10px] text-slate-400 mt-0.5">Gestión operativa, logística de lanchas, y control de pagos.</p>
+                  </div>
                   <div className="relative w-full sm:w-64">
                     <Search className="absolute left-2.5 top-2.5 text-slate-400" size={15} />
                     <input 
@@ -6670,7 +6913,36 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                   </div>
                 </div>
 
-                {/* Filtros de Estado */}
+                {/* Sub-tabs Agenda */}
+                <div className="flex border-b border-slate-100 -mt-2">
+                  <button
+                    onClick={() => setAgendaSubTab('tabla')}
+                    className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      agendaSubTab === 'tabla'
+                        ? 'border-emerald-600 text-emerald-600 font-extrabold'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <span>📅 Agenda de Reservas</span>
+                  </button>
+                  <button
+                    onClick={() => setAgendaSubTab('comprobantes')}
+                    className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      agendaSubTab === 'comprobantes'
+                        ? 'border-emerald-600 text-emerald-600 font-extrabold'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <span>📸 Comprobantes y Abonos por Fecha</span>
+                    <span className="bg-emerald-100 text-emerald-800 text-[9.5px] px-1.5 py-0.2 rounded-full">
+                      {allPayments.length}
+                    </span>
+                  </button>
+                </div>
+
+                {agendaSubTab === 'tabla' && (
+                  <>
+                    {/* Filtros de Estado */}
                 <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-2">Filtrar por Estado:</span>
                   {[
@@ -6871,8 +7143,152 @@ CREATE TABLE IF NOT EXISTS public.change_history (
                     </tbody>
                   </table>
                 </div>
+              </>
+            )}
+
+            {agendaSubTab === 'comprobantes' && (
+              <div className="flex flex-col gap-4 mt-1 animate-fade-in">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200 shadow-inner">
+                  <div>
+                    <span className="text-xs font-black text-slate-700 uppercase tracking-wider block">Historial y Galería de Abonos</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">Muestra todas las imágenes de transferencias y pagos en efectivo agrupados por fecha.</span>
+                  </div>
+                  <div className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-100 px-3 py-1 rounded-full font-mono flex items-center gap-1.5 self-start sm:self-auto shadow-sm">
+                    💰 Total Transacciones: {allPayments.length}
+                  </div>
+                </div>
+
+                {allPayments.length === 0 ? (
+                  <div className="text-center py-12 text-slate-400 text-sm italic border border-dashed rounded-xl bg-white">
+                    No se encontraron registros de abonos o imágenes de comprobantes.
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-6">
+                    {sortedPaymentDates.map(dateKey => {
+                      const dateObj = new Date(dateKey + 'T00:00:00');
+                      const formattedDate = dateObj.toLocaleDateString('es-ES', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                      });
+
+                      const dayPayments = paymentsGroupedByDate[dateKey];
+
+                      return (
+                        <div key={dateKey} className="border border-slate-200 rounded-xl p-4 bg-slate-50/40 flex flex-col gap-3 shadow-sm">
+                          <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
+                            <span className="font-extrabold text-xs text-slate-700 capitalize flex items-center gap-1.5">
+                              <Calendar size={13} className="text-emerald-600" />
+                              {formattedDate}
+                            </span>
+                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-mono">
+                              {dayPayments.length} {dayPayments.length === 1 ? 'registro' : 'registros'}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                            {dayPayments.map((p, pIdx) => {
+                              const isCash = p.metodo.toLowerCase() === 'efectivo';
+                              return (
+                                <div 
+                                  key={`${p.bookingId}-${pIdx}`} 
+                                  className="bg-white border border-slate-200 rounded-lg p-3 shadow-sm hover:shadow-md hover:border-slate-300 transition-all flex flex-col gap-2.5"
+                                >
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex flex-col">
+                                      <button 
+                                        type="button"
+                                        title="Ver reserva en la tabla" 
+                                        onClick={() => {
+                                          setOpSearchTerm(p.bookingId);
+                                          setAgendaSubTab('tabla');
+                                        }}
+                                        className="font-mono font-black text-slate-900 text-xs text-left hover:text-emerald-600 hover:underline cursor-pointer"
+                                      >
+                                        Reserva {p.bookingId}
+                                      </button>
+                                      <span className="text-[9px] text-slate-400 mt-0.5">Viaje: {p.fechaTour}</span>
+                                    </div>
+                                    <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border ${
+                                      isCash ? 'bg-amber-100 text-amber-800 border-amber-200' :
+                                      p.metodo === 'Yappy' ? 'bg-sky-100 text-sky-800 border-sky-200' :
+                                      'bg-indigo-100 text-indigo-800 border-indigo-200'
+                                    }`}>
+                                      {p.metodo}
+                                    </span>
+                                  </div>
+
+                                  <div className="text-xs text-slate-700">
+                                    Cliente: <strong className="text-slate-900 font-bold">{p.clienteNombre}</strong>
+                                  </div>
+
+                                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 mt-auto">
+                                    <div className="flex flex-col">
+                                      <span className="text-[9px] text-slate-400">Monto del Abono</span>
+                                      <span className="font-mono font-black text-emerald-600 text-xs">${p.monto.toFixed(2)}</span>
+                                    </div>
+                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                      p.estadoPago === 'aprobado' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' :
+                                      p.estadoPago === 'rechazado' ? 'bg-rose-50 text-rose-700 border border-rose-100' :
+                                      'bg-amber-50 text-amber-700 border border-amber-100'
+                                    }`}>
+                                      {p.estadoPago === 'aprobado' ? 'Aprobado' :
+                                       p.estadoPago === 'rechazado' ? 'Rechazado' : 'Pendiente'}
+                                    </span>
+                                  </div>
+
+                                  {/* Image preview vs Cash card design */}
+                                  {isCash ? (
+                                    <div className="bg-amber-50/40 border border-amber-200/30 rounded-lg p-3 text-center flex flex-col items-center justify-center gap-1 mt-1">
+                                      <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center shadow-sm">
+                                        <DollarSign size={15} />
+                                      </div>
+                                      <span className="text-[10px] font-black text-amber-800">Recibido en Efectivo</span>
+                                      <p className="text-[9px] text-amber-700/80 leading-snug">
+                                        Pago registrado el {new Date(p.fecha).toLocaleDateString()}.
+                                      </p>
+                                    </div>
+                                  ) : p.comprobanteUrl ? (
+                                    <div className="mt-1 relative border rounded overflow-hidden bg-slate-100 aspect-video flex items-center justify-center group shadow-sm">
+                                      <img 
+                                        src={p.comprobanteUrl} 
+                                        alt={p.comprobanteName} 
+                                        className="object-contain max-h-full max-w-full"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                      <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                        <button 
+                                          type="button"
+                                          onClick={() => {
+                                            setLightboxUrl(p.comprobanteUrl!);
+                                            setLightboxTitle(p.comprobanteName || `Comprobante-${p.bookingId}`);
+                                          }}
+                                          className="px-2 py-1 bg-white text-slate-900 font-bold text-[9px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
+                                        >
+                                          <Eye size={10} />
+                                          Ampliar Imagen
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="bg-slate-50 border border-dashed rounded-lg p-3 text-center text-[10px] text-slate-400 mt-1 italic">
+                                      Sin imagen de transferencia adjunta.
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
+          </div>
+        )}
 
             {adminSubTab === 'new_manual' && (
               <div className="bg-white border rounded-xl p-6 shadow-sm max-w-4xl mx-auto w-full">
