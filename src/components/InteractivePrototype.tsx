@@ -94,7 +94,7 @@ export default function InteractivePrototype() {
 
   // Sub-tabs for each view
   const [clientSubTab, setClientSubTab] = useState<'about' | 'catalog' | 'booking_form' | 'track' | 'success'>('about');
-  const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
+  const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
   const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'resources' | 'reports'>('dashboard');
   const [agendaSubTab, setAgendaSubTab] = useState<'tabla' | 'comprobantes'>('tabla');
 
@@ -499,6 +499,21 @@ export default function InteractivePrototype() {
   const [trackedBooking, setTrackedBooking] = useState<Booking | null>(null);
   const [trackError, setTrackError] = useState('');
 
+  // Keep tracked booking in sync with main bookings state
+  useEffect(() => {
+    if (trackedBooking) {
+      const latest = bookings.find(b => b.id === trackedBooking.id);
+      if (latest && (
+        latest.abono !== trackedBooking.abono ||
+        latest.saldoPendiente !== trackedBooking.saldoPendiente ||
+        latest.estado !== trackedBooking.estado ||
+        JSON.stringify(latest.pagos) !== JSON.stringify(trackedBooking.pagos)
+      )) {
+        setTrackedBooking(latest);
+      }
+    }
+  }, [bookings, trackedBooking?.id]);
+
   // Selected tour details for form
   const selectedTour = useMemo(() => {
     return tours.find(t => t.id === selectedTourId) || tours[0] || {
@@ -778,18 +793,46 @@ export default function InteractivePrototype() {
 
     const newAbono = booking.abono + amount;
     const newSaldo = Math.max(0, booking.costoTotal - newAbono);
+    const newEstado = booking.estado === 'cancelada' ? 'cancelada' : 'confirmada';
+
+    const existingPagos = booking.pagos || [];
+    const initialPagosList = [...existingPagos];
+    if (initialPagosList.length === 0 && booking.comprobanteUrl) {
+      initialPagosList.push({
+        id: 'legacy-pago-1',
+        fecha: booking.fechaCreacion,
+        monto: booking.abono,
+        metodo: booking.metodoPago || 'Yappy',
+        comprobanteUrl: booking.comprobanteUrl,
+        comprobanteName: booking.comprobanteName,
+        comprobanteType: booking.comprobanteType,
+        estado: 'aprobado'
+      });
+    }
+    const updatedPagosList = [...initialPagosList, newPagoObj];
 
     // Save to database if configured
     if (isSupabaseConfigured && supabase) {
       try {
+        const payload: any = {
+          estado: newEstado,
+          abono: newAbono,
+          saldo_pendiente: newSaldo,
+          pagos: JSON.stringify(updatedPagosList)
+        };
         const { error } = await supabase
           .from('bookings')
-          .update({
-            abono: newAbono,
-            saldo_pendiente: newSaldo
-          })
+          .update(payload)
           .eq('id', bookingId);
-        if (error) throw error;
+        if (error) {
+          console.warn('Fallo al actualizar con pagos en Operador, reintentando sin pagos...', error);
+          const { pagos, ...payloadNoPagos } = payload;
+          const { error: retryError } = await supabase
+            .from('bookings')
+            .update(payloadNoPagos)
+            .eq('id', bookingId);
+          if (retryError) throw retryError;
+        }
       } catch (err: any) {
         console.error('Error registrando abono en Supabase:', err);
         const errMsg = err?.message || err?.details || JSON.stringify(err);
@@ -799,32 +842,18 @@ export default function InteractivePrototype() {
 
     setBookings(prev => prev.map(b => {
       if (b.id === bookingId) {
-        const existingPagos = b.pagos || [];
-        const initialPagosList = [...existingPagos];
-        if (initialPagosList.length === 0 && b.comprobanteUrl) {
-          initialPagosList.push({
-            id: 'legacy-pago-1',
-            fecha: b.fechaCreacion,
-            monto: b.abono,
-            metodo: b.metodoPago,
-            comprobanteUrl: b.comprobanteUrl,
-            comprobanteName: b.comprobanteName,
-            comprobanteType: b.comprobanteType,
-            estado: 'aprobado'
-          });
-        }
-
         return {
           ...b,
+          estado: newEstado as any,
           abono: newAbono,
           saldoPendiente: newSaldo,
-          pagos: [...initialPagosList, newPagoObj],
+          pagos: updatedPagosList,
           historialCambios: [
             ...(b.historialCambios || []),
             {
               fecha: timestamp,
               usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)',
-              accion: `Se registró un PAGO / ABONO manual por $${amount.toFixed(2)} vía ${method}.${notes ? ` Comentario: "${notes}"` : ''} Saldo restante: $${newSaldo.toFixed(2)}.`
+              accion: `Se registró un PAGO / ABONO manual por $${amount.toFixed(2)} vía ${method}.${notes ? ` Comentario: "${notes}"` : ''} Saldo restante: $${newSaldo.toFixed(2)}. Estado: ${newEstado.toUpperCase()}.`
             } as any
           ]
         };
@@ -833,6 +862,16 @@ export default function InteractivePrototype() {
     }));
 
     showToast(`¡Abono de $${amount.toFixed(2)} registrado con éxito para la reserva ${bookingId}!`, 'success');
+    
+    if (trackedBooking?.id === bookingId) {
+      setTrackedBooking(prev => prev ? { 
+        ...prev, 
+        estado: newEstado as any, 
+        abono: newAbono, 
+        saldoPendiente: newSaldo, 
+        pagos: updatedPagosList 
+      } : null);
+    }
     
     // Clear states
     setOperatorPaymentBooking(null);
@@ -994,158 +1033,188 @@ export default function InteractivePrototype() {
   };
 
   const handleApprovePago = async (bookingId: string, pagoId: string, approvedAmount: number) => {
-    if (!selectedValidationBooking) return;
+    const booking = bookings.find(b => b.id === bookingId);
+    if (!booking) return;
 
     // Check logistical conflicts
-    if (resourceConflicts.boatConflict || resourceConflicts.guideConflict) {
+    if (selectedValidationBooking && (resourceConflicts.boatConflict || resourceConflicts.guideConflict)) {
       const force = window.confirm('ADVERTENCIA CRÍTICA DE DUPLICIDAD LOGÍSTICA:\nEl recurso seleccionado (Lancha o Guía) ya está asignado a otra reserva CONFIRMADA en la misma fecha.\n\n¿Desea forzar la reserva asumiendo el riesgo de overbooking?');
       if (!force) return;
     }
 
     const timestamp = new Date().toISOString();
 
+    const existingPagos = booking.pagos || [];
+    const list = [...existingPagos];
+    if (list.length === 0 && booking.comprobanteUrl) {
+      list.push({
+        id: 'legacy-pago-1',
+        fecha: booking.fechaCreacion,
+        monto: booking.abono,
+        metodo: booking.metodoPago || 'Yappy',
+        comprobanteUrl: booking.comprobanteUrl,
+        comprobanteName: booking.comprobanteName,
+        comprobanteType: booking.comprobanteType,
+        estado: 'aprobado'
+      });
+    }
+
+    const updatedPagos = list.map(p => {
+      if (p.id === pagoId || (pagoId === 'legacy-pago-pending' && p.id === 'legacy-pago-pending')) {
+        return { ...p, estado: 'aprobado' as const };
+      }
+      return p;
+    });
+
+    const totalApproved = updatedPagos
+      .filter(p => p.estado === 'aprobado')
+      .reduce((sum, p) => sum + p.monto, 0);
+
+    const newSaldo = Math.max(0, booking.costoTotal - totalApproved);
+    const hasMorePending = updatedPagos.some(p => p.estado === 'pendiente');
+    const finalEstado = hasMorePending ? 'pendiente_validacion' : 'confirmada';
+
+    const updatedBooking: Booking = {
+      ...booking,
+      estado: finalEstado as any,
+      abono: totalApproved,
+      saldoPendiente: newSaldo,
+      lanchaId: valBoatId || booking.lanchaId,
+      guiaId: valGuideId || booking.guiaId,
+      pagos: updatedPagos,
+      mensajeConfirmacion: valMessage || undefined,
+      historialCambios: [
+        ...(booking.historialCambios || []),
+        {
+          fecha: timestamp,
+          usuario: 'Administrador (Gerente)',
+          accion: `Se APROBÓ el pago/abono de $${approvedAmount.toFixed(2)}. Abono total acumulado: $${totalApproved.toFixed(2)}. Saldo pendiente: $${newSaldo.toFixed(2)}.`
+        } as any
+      ]
+    };
+
     if (isSupabaseConfigured && supabase) {
       try {
+        const payload: any = {
+          estado: finalEstado,
+          lancha_id: valBoatId || booking.lanchaId || null,
+          guia_id: valGuideId || booking.guiaId || null,
+          abono: totalApproved,
+          saldo_pendiente: newSaldo,
+          pagos: JSON.stringify(updatedPagos),
+          mensaje_confirmacion: valMessage || null,
+          mensaje_rechazo: null
+        };
         const { error } = await supabase
           .from('bookings')
-          .update({
-            estado: 'confirmada',
-            lancha_id: valBoatId || null,
-            guia_id: valGuideId || null
-          })
+          .update(payload)
           .eq('id', bookingId);
-        if (error) console.error('Error syncing approval status with Supabase:', error);
+        if (error) {
+          console.warn('Error updating with payments in handleApprovePago, trying without payments...', error);
+          const { pagos, ...payloadNoPagos } = payload;
+          const { error: retryError } = await supabase
+            .from('bookings')
+            .update(payloadNoPagos)
+            .eq('id', bookingId);
+          if (retryError) throw retryError;
+        }
       } catch (err) {
         console.error('Error updating status in Supabase:', err);
       }
     }
-    
-    setBookings(prev => prev.map(b => {
-      if (b.id === bookingId) {
-        const existingPagos = b.pagos || [];
-        const list = [...existingPagos];
-        if (list.length === 0 && b.comprobanteUrl) {
-          list.push({
-            id: 'legacy-pago-1',
-            fecha: b.fechaCreacion,
-            monto: b.abono,
-            metodo: b.metodoPago,
-            comprobanteUrl: b.comprobanteUrl,
-            comprobanteName: b.comprobanteName,
-            comprobanteType: b.comprobanteType,
-            estado: 'aprobado'
-          });
-        }
 
-        const updatedPagos = list.map(p => {
-          if (p.id === pagoId || (pagoId === 'legacy-pago-pending' && p.id === 'legacy-pago-pending')) {
-            return { ...p, estado: 'aprobado' as const };
-          }
-          return p;
-        });
-
-        let baseAbono = b.abono;
-        if (pagoId === 'legacy-pago-pending') {
-          baseAbono = approvedAmount;
-        } else {
-          const totalApproved = updatedPagos
-            .filter(p => p.estado === 'aprobado')
-            .reduce((sum, p) => sum + p.monto, 0);
-          baseAbono = totalApproved;
-        }
-
-        const newSaldo = Math.max(0, b.costoTotal - baseAbono);
-        const hasMorePending = updatedPagos.some(p => p.estado === 'pendiente');
-
-        return {
-          ...b,
-          estado: hasMorePending ? 'pendiente_validacion' as const : 'confirmada' as const,
-          abono: baseAbono,
-          saldoPendiente: newSaldo,
-          lanchaId: valBoatId || b.lanchaId,
-          guiaId: valGuideId || b.guiaId,
-          pagos: updatedPagos,
-          mensajeConfirmacion: valMessage || undefined,
-          historialCambios: [
-            ...(b.historialCambios || []),
-            {
-              fecha: timestamp,
-              usuario: 'Administrador (Gerente)',
-              accion: `Se APROBÓ el pago/abono por $${approvedAmount.toFixed(2)}. Abono total acumulado: $${baseAbono.toFixed(2)}. Saldo pendiente: $${newSaldo.toFixed(2)}.`
-            } as any
-          ]
-        };
-      }
-      return b;
-    }));
-
+    setBookings(prev => prev.map(b => b.id === bookingId ? updatedBooking : b));
+    if (selectedValidationBooking?.id === bookingId) {
+      setSelectedValidationBooking(updatedBooking);
+      setValAbono(0);
+    }
     showToast(`¡Pago de $${approvedAmount.toFixed(2)} verificado y aprobado con éxito!`, 'success');
-    setSelectedValidationBooking(null);
-    setValMessage('');
   };
 
   const handleRejectPago = async (bookingId: string, pagoId: string, rejectedAmount: number) => {
-    if (!selectedValidationBooking) return;
-    
-    showConfirm(
-      'Rechazar Comprobante de Pago',
-      `¿Está seguro de que desea rechazar este abono de $${rejectedAmount.toFixed(2)}? Se mantendrá el estado y se registrará el motivo del rechazo.`,
-      async () => {
-        const timestamp = new Date().toISOString();
-        
-        setBookings(prev => prev.map(b => {
-          if (b.id === bookingId) {
-            const existingPagos = b.pagos || [];
-            const list = [...existingPagos];
-            if (list.length === 0 && b.comprobanteUrl) {
-              list.push({
-                id: 'legacy-pago-1',
-                fecha: b.fechaCreacion,
-                monto: b.abono,
-                metodo: b.metodoPago,
-                comprobanteUrl: b.comprobanteUrl,
-                comprobanteName: b.comprobanteName,
-                comprobanteType: b.comprobanteType,
-                estado: 'aprobado'
-              });
-            }
+    const booking = bookings.find(b => b.id === bookingId);
+    if (!booking) return;
 
-            const updatedPagos = list.map(p => {
-              if (p.id === pagoId || (pagoId === 'legacy-pago-pending' && p.id === 'legacy-pago-pending')) {
-                return { 
-                  ...p, 
-                  estado: 'rechazado' as const, 
-                  mensajeRechazo: valMessage || 'El comprobante cargado contiene inconsistencias o no es legible.' 
-                };
-              }
-              return p;
-            });
+    const reason = valMessage || window.prompt('Por favor, ingrese el motivo del rechazo del comprobante de pago:') || 'Comprobante no válido o ilegible.';
+    if (!reason) return;
 
-            const hasPending = updatedPagos.some(p => p.estado === 'pendiente');
+    const timestamp = new Date().toISOString();
 
-            return {
-              ...b,
-              estado: hasPending ? 'pendiente_validacion' as const : 'pendiente_pago' as const,
-              pagos: updatedPagos,
-              mensajeRechazo: valMessage || 'El comprobante del abono fue rechazado por la administración.',
-              historialCambios: [
-                ...(b.historialCambios || []),
-                {
-                  fecha: timestamp,
-                  usuario: 'Administrador (Gerente)',
-                  accion: `Se RECHAZÓ el pago/abono de $${rejectedAmount.toFixed(2)}. Motivo: ${valMessage || 'Comprobante no válido.'}`
-                } as any
-              ]
-            };
-          }
-          return b;
-        }));
+    const existingPagos = booking.pagos || [];
+    const list = [...existingPagos];
+    if (list.length === 0 && booking.comprobanteUrl) {
+      list.push({
+        id: 'legacy-pago-1',
+        fecha: booking.fechaCreacion,
+        monto: booking.abono,
+        metodo: booking.metodoPago || 'Yappy',
+        comprobanteUrl: booking.comprobanteUrl,
+        comprobanteName: booking.comprobanteName,
+        comprobanteType: booking.comprobanteType,
+        estado: 'aprobado'
+      });
+    }
 
-        showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.`, 'success');
-        setSelectedValidationBooking(null);
-        setValMessage('');
+    const updatedPagos = list.map(p => {
+      if (p.id === pagoId || (pagoId === 'legacy-pago-pending' && p.id === 'legacy-pago-pending')) {
+        return { 
+          ...p, 
+          estado: 'rechazado' as const, 
+          mensajeRechazo: reason 
+        };
       }
-    );
+      return p;
+    });
+
+    const hasPending = updatedPagos.some(p => p.estado === 'pendiente');
+    const finalEstado = hasPending ? 'pendiente_validacion' : 'pendiente_pago';
+
+    const updatedBooking: Booking = {
+      ...booking,
+      estado: finalEstado as any,
+      pagos: updatedPagos,
+      mensajeRechazo: reason,
+      historialCambios: [
+        ...(booking.historialCambios || []),
+        {
+          fecha: timestamp,
+          usuario: 'Administrador (Gerente)',
+          accion: `Se RECHAZÓ el pago/abono de $${rejectedAmount.toFixed(2)}. Motivo: ${reason}`
+        } as any
+      ]
+    };
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const payload: any = {
+          estado: finalEstado,
+          pagos: JSON.stringify(updatedPagos),
+          mensaje_rechazo: reason
+        };
+        const { error } = await supabase
+          .from('bookings')
+          .update(payload)
+          .eq('id', bookingId);
+        if (error) {
+          console.warn('Error rejecting payment in Supabase, trying without payments...', error);
+          const { pagos, ...payloadNoPagos } = payload;
+          const { error: retryError } = await supabase
+            .from('bookings')
+            .update(payloadNoPagos)
+            .eq('id', bookingId);
+          if (retryError) throw retryError;
+        }
+      } catch (err) {
+        console.error('Error updating status in Supabase:', err);
+      }
+    }
+
+    setBookings(prev => prev.map(b => b.id === bookingId ? updatedBooking : b));
+    if (selectedValidationBooking?.id === bookingId) {
+      setSelectedValidationBooking(updatedBooking);
+      setValAbono(0);
+    }
+    showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.`, 'success');
   };
 
   const handleSearchBooking = (e: React.FormEvent) => {
@@ -1166,6 +1235,10 @@ export default function InteractivePrototype() {
   };
 
   const handleDeleteBooking = (bookingId: string) => {
+    if (persona !== 'administrador') {
+      showToast('Acceso Denegado: Solo el Administrador puede eliminar reservas.', 'error');
+      return;
+    }
     showConfirm(
       'Confirmar Eliminación',
       `¿Está seguro de que desea eliminar permanentemente la reserva ${bookingId}? Esta acción no se puede deshacer.`,
@@ -1241,17 +1314,53 @@ export default function InteractivePrototype() {
       `¿Está seguro de que desea registrar el pago completo (saldado) para la reserva ${bookingId}? El saldo pendiente de $${booking.saldoPendiente.toFixed(2)} se marcará como pagado (Abono total: $${booking.costoTotal.toFixed(2)}).`,
       async () => {
         const timestamp = new Date().toISOString();
+        const amount = booking.saldoPendiente;
+        const newPagoId = 'pago-' + Math.floor(1000 + Math.random() * 9000);
+        const newPagoObj: Pago = {
+          id: newPagoId,
+          fecha: timestamp,
+          monto: amount,
+          metodo: 'Efectivo',
+          estado: 'aprobado',
+          comentarios: 'Pago completo del saldo pendiente registrado desde Operaciones.'
+        };
+
+        const existingPagos = booking.pagos || [];
+        const initialPagosList = [...existingPagos];
+        if (initialPagosList.length === 0 && booking.comprobanteUrl) {
+          initialPagosList.push({
+            id: 'legacy-pago-1',
+            fecha: booking.fechaCreacion,
+            monto: booking.abono,
+            metodo: booking.metodoPago || 'Yappy',
+            comprobanteUrl: booking.comprobanteUrl,
+            comprobanteName: booking.comprobanteName,
+            comprobanteType: booking.comprobanteType,
+            estado: 'aprobado'
+          });
+        }
+        const updatedPagosList = [...initialPagosList, newPagoObj];
         
         if (isSupabaseConfigured && supabase) {
           try {
+            const payload: any = {
+              abono: booking.costoTotal,
+              saldo_pendiente: 0,
+              pagos: JSON.stringify(updatedPagosList)
+            };
             const { error } = await supabase
               .from('bookings')
-              .update({
-                abono: booking.costoTotal,
-                saldo_pendiente: 0
-              })
+              .update(payload)
               .eq('id', bookingId);
-            if (error) throw error;
+            if (error) {
+              console.warn('Fallo al actualizar con pagos en Settle, reintentando sin pagos...', error);
+              const { pagos, ...payloadNoPagos } = payload;
+              const { error: retryError } = await supabase
+                .from('bookings')
+                .update(payloadNoPagos)
+                .eq('id', bookingId);
+              if (retryError) throw retryError;
+            }
           } catch (err) {
             console.error('Error liquidando saldo en Supabase:', err);
             showToast('Error de conexión al guardar los datos del pago.', 'error');
@@ -1265,6 +1374,7 @@ export default function InteractivePrototype() {
               ...b,
               abono: b.costoTotal,
               saldoPendiente: 0,
+              pagos: updatedPagosList,
               historialCambios: [
                 ...(b.historialCambios || []),
                 {
@@ -1280,7 +1390,7 @@ export default function InteractivePrototype() {
 
         showToast(`¡Pago completo registrado con éxito para la reserva ${bookingId}!`, 'success');
         if (trackedBooking?.id === bookingId) {
-          setTrackedBooking(prev => prev ? { ...prev, abono: prev.costoTotal, saldoPendiente: 0 } : null);
+          setTrackedBooking(prev => prev ? { ...prev, abono: prev.costoTotal, saldoPendiente: 0, pagos: updatedPagosList } : null);
         }
       }
     );
@@ -2176,6 +2286,24 @@ export default function InteractivePrototype() {
   const [valGuideId, setValGuideId] = useState<string>('');
   const [valMessage, setValMessage] = useState<string>('');
 
+  // --- BOOKING EDITING STATES ---
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [editBookingId, setEditBookingId] = useState<string>('');
+  const [editNombreCliente, setEditNombreCliente] = useState<string>('');
+  const [editTelefonoCliente, setEditTelefonoCliente] = useState<string>('');
+  const [editEmailCliente, setEditEmailCliente] = useState<string>('');
+  const [editTourId, setEditTourId] = useState<string>('');
+  const [editFechaTour, setEditFechaTour] = useState<string>('');
+  const [editHoraSalida, setEditHoraSalida] = useState<string>('');
+  const [editCantidadAdultos, setEditCantidadAdultos] = useState<number>(0);
+  const [editCantidadNinos, setEditCantidadNinos] = useState<number>(0);
+  const [editCostoTotal, setEditCostoTotal] = useState<number>(0);
+  const [editAbono, setEditAbono] = useState<number>(0);
+  const [editEstado, setEditEstado] = useState<BookingStatus>('pendiente_pago');
+  const [editLanchaId, setEditLanchaId] = useState<string>('');
+  const [editGuiaId, setEditGuiaId] = useState<string>('');
+  const [editNotasEspeciales, setEditNotasEspeciales] = useState<string>('');
+
   // Invoice view state (available globally for any booking)
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
 
@@ -2394,16 +2522,15 @@ export default function InteractivePrototype() {
   const handleSelectValidation = (booking: Booking) => {
     setSelectedValidationBooking(booking);
     
-    // Propose the next abono.
+    // Propose the specific payment amount being audited/validated currently
     const pendingAmount = (booking.pagos || [])
       .filter(p => p.estado === 'pendiente')
       .reduce((sum, p) => sum + p.monto, 0);
 
-    // If the booking already has an abono, propose previous abono + pending amount.
-    // Otherwise, propose pending amount if greater than 0, else default to 50% of total.
-    const proposedAbono = booking.abono > 0
-      ? booking.abono + pendingAmount
-      : (pendingAmount > 0 ? pendingAmount : booking.costoTotal * 0.50);
+    // If there is a pending payment amount, propose that. Otherwise, if there is no previous abono, propose 50%.
+    const proposedAbono = pendingAmount > 0
+      ? pendingAmount
+      : (booking.abono > 0 ? 0 : booking.costoTotal * 0.50);
 
     setValAbono(proposedAbono);
     setValBoatId(booking.lanchaId || '');
@@ -2548,18 +2675,14 @@ export default function InteractivePrototype() {
     }
 
     const timestamp = new Date().toISOString();
-    const isTotalPaid = valAbono >= selectedValidationBooking.costoTotal;
-
-    const updatedPagos = (selectedValidationBooking.pagos || []).map(p => {
-      if (p.estado === 'pendiente') {
-        return { ...p, estado: 'aprobado' as const };
-      }
-      return p;
-    });
-
-    const list = [...updatedPagos];
-    if (list.length === 0 && selectedValidationBooking.comprobanteUrl) {
-      list.push({
+    
+    // We update/approve any pending payment in the pagos list using the valAbono value
+    const existingPagos = selectedValidationBooking.pagos || [];
+    let list = [...existingPagos];
+    
+    const hasApproved = list.some(p => p.estado === 'aprobado');
+    if (!hasApproved && selectedValidationBooking.abono > 0) {
+      list.unshift({
         id: 'legacy-pago-1',
         fecha: selectedValidationBooking.fechaCreacion,
         monto: selectedValidationBooking.abono,
@@ -2571,12 +2694,44 @@ export default function InteractivePrototype() {
       });
     }
 
+    const pendingPayment = list.find(p => p.estado === 'pendiente');
+    if (pendingPayment) {
+      pendingPayment.monto = valAbono;
+      pendingPayment.estado = 'aprobado';
+    } else {
+      // If no pending payment but they entered a positive amount, we register a new payment
+      if (valAbono > 0) {
+        list.push({
+          id: 'pago-' + Math.floor(1000 + Math.random() * 9000),
+          fecha: timestamp,
+          monto: valAbono,
+          metodo: selectedValidationBooking.metodoPago || 'Yappy',
+          estado: 'aprobado',
+          comentarios: 'Pago validado y registrado en el panel de auditoría.'
+        });
+      }
+    }
+
+    // Double-check all pending are marked approved
+    list = list.map(p => {
+      if (p.estado === 'pendiente') {
+        return { ...p, estado: 'aprobado' as const };
+      }
+      return p;
+    });
+
+    const finalAbono = list
+      .filter(p => p.estado === 'aprobado')
+      .reduce((sum, p) => sum + p.monto, 0);
+    const finalSaldo = Math.max(0, selectedValidationBooking.costoTotal - finalAbono);
+    const isTotalPaid = finalAbono >= selectedValidationBooking.costoTotal;
+
     if (isSupabaseConfigured && supabase) {
       try {
         const basePayload: any = {
           estado: 'confirmada',
-          abono: valAbono,
-          saldo_pendiente: Math.max(0, selectedValidationBooking.costoTotal - valAbono),
+          abono: finalAbono,
+          saldo_pendiente: finalSaldo,
           lancha_id: valBoatId,
           guia_id: valGuideId,
           pagos: JSON.stringify(list)
@@ -2614,8 +2769,8 @@ export default function InteractivePrototype() {
         return {
           ...b,
           estado: 'confirmada',
-          abono: valAbono,
-          saldoPendiente: Math.max(0, b.costoTotal - valAbono),
+          abono: finalAbono,
+          saldoPendiente: finalSaldo,
           lanchaId: valBoatId,
           guiaId: valGuideId,
           pagos: list,
@@ -2624,8 +2779,8 @@ export default function InteractivePrototype() {
             ...(b.historialCambios || []),
             { 
               fecha: timestamp, 
-              usuario: 'Administrador (Gerente)', 
-              accion: `Reserva VALIDADA y CONFIRMADA. Se registró abono de $${valAbono.toFixed(2)} (Saldo pendiente: $${Math.max(0, b.costoTotal - valAbono).toFixed(2)}). Asignada lancha "${boats.find(bt => bt.id === valBoatId)?.nombre}" y guía "${guides.find(g => g.id === valGuideId)?.nombre}".${valMessage ? ` Mensaje de validación: "${valMessage}"` : ''}` 
+              usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)', 
+              accion: `Reserva VALIDADA y CONFIRMADA. Se registró abono total de $${finalAbono.toFixed(2)} (Saldo pendiente: $${finalSaldo.toFixed(2)}). Asignada lancha "${boats.find(bt => bt.id === valBoatId)?.nombre}" y guía "${guides.find(g => g.id === valGuideId)?.nombre}".${valMessage ? ` Mensaje de validación: "${valMessage}"` : ''}` 
             }
           ]
         };
@@ -2675,7 +2830,7 @@ export default function InteractivePrototype() {
                 ...(b.historialCambios || []),
                 { 
                   fecha: timestamp, 
-                  usuario: 'Administrador (Gerente)', 
+                  usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)', 
                   accion: `Comprobante de pago RECHAZADO. Motivo: ${valMessage || 'Inconsistencia en los datos de la transferencia'}. El estado vuelve a Pendiente de Pago.` 
                 }
               ]
@@ -2686,6 +2841,179 @@ export default function InteractivePrototype() {
         setSelectedValidationBooking(null);
         setValMessage('');
         showToast('Pago rechazado y cliente notificado.', 'warning');
+      }
+    );
+  };
+
+  // --- BOOKING EDITING HANDLERS ---
+  const handleStartEditBooking = (b: Booking) => {
+    setEditBookingId(b.id);
+    setEditNombreCliente(b.nombreCliente);
+    setEditTelefonoCliente(b.telefonoCliente);
+    setEditEmailCliente(b.emailCliente || '');
+    setEditTourId(b.tourId);
+    setEditFechaTour(b.fechaTour);
+    setEditHoraSalida(b.horaSalida);
+    setEditCantidadAdultos(b.cantidadAdultos);
+    setEditCantidadNinos(b.cantidadNinos);
+    setEditCostoTotal(b.costoTotal);
+    setEditAbono(b.abono);
+    setEditEstado(b.estado);
+    setEditLanchaId(b.lanchaId || '');
+    setEditGuiaId(b.guiaId || '');
+    setEditNotasEspeciales(b.notasEspeciales || '');
+    setEditingBooking(b);
+  };
+
+  useEffect(() => {
+    if (!editingBooking) return;
+    const tour = tours.find(t => t.id === editTourId);
+    if (tour) {
+      const calculated = (editCantidadAdultos * tour.precioAdulto) + (editCantidadNinos * tour.precioNino);
+      setEditCostoTotal(calculated);
+    }
+  }, [editTourId, editCantidadAdultos, editCantidadNinos, editingBooking, tours]);
+
+  const handleSaveEditBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBooking) return;
+
+    if (editEstado === 'confirmada' && (editLanchaId || editGuiaId)) {
+      const conflictingBooking = bookings.find(b => 
+        b.id !== editBookingId && 
+        b.fechaTour === editFechaTour && 
+        b.estado === 'confirmada' &&
+        ((editLanchaId && b.lanchaId === editLanchaId) || (editGuiaId && b.guiaId === editGuiaId))
+      );
+
+      if (conflictingBooking) {
+        const selectedBoat = boats.find(b => b.id === editLanchaId);
+        let isGroupShareOk = false;
+        if (selectedBoat && editLanchaId && editGuiaId && conflictingBooking.lanchaId === editLanchaId && conflictingBooking.guiaId === editGuiaId && conflictingBooking.horaSalida === editHoraSalida) {
+          const matchingSharedBookings = bookings.filter(b => 
+            b.id !== editBookingId &&
+            b.id !== conflictingBooking.id &&
+            b.estado === 'confirmada' &&
+            b.fechaTour === editFechaTour &&
+            b.horaSalida === editHoraSalida &&
+            b.lanchaId === editLanchaId &&
+            b.guiaId === editGuiaId
+          );
+          const currentPax = matchingSharedBookings.reduce((sum, b) => sum + b.cantidadAdultos + b.cantidadNinos, 0) + conflictingBooking.cantidadAdultos + conflictingBooking.cantidadNinos;
+          const totalNewPax = currentPax + editCantidadAdultos + editCantidadNinos;
+          if (totalNewPax <= selectedBoat.capacidadMax) {
+            isGroupShareOk = true;
+          }
+        }
+
+        if (!isGroupShareOk) {
+          const force = window.confirm('ADVERTENCIA DE COLISIÓN DE RECURSOS:\nLa lancha o el guía ya están asignados a otra reserva confirmada en la misma fecha.\n\n¿Desea guardar de todos modos asumiendo el riesgo de sobreventa?');
+          if (!force) return;
+        }
+      }
+    }
+
+    const finalSaldo = Math.max(0, editCostoTotal - editAbono);
+    const timestamp = new Date().toISOString();
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('bookings')
+          .update({
+            nombre_cliente: editNombreCliente,
+            telefono_cliente: editTelefonoCliente,
+            email_cliente: editEmailCliente || null,
+            tour_id: editTourId,
+            fecha_tour: editFechaTour,
+            hora_salida: editHoraSalida,
+            cantidad_adultos: editCantidadAdultos,
+            cantidad_ninos: editCantidadNinos,
+            costo_total: editCostoTotal,
+            abono: editAbono,
+            saldo_pendiente: finalSaldo,
+            estado: editEstado,
+            lancha_id: editLanchaId || null,
+            guia_id: editGuiaId || null,
+            notas_especiales: editNotasEspeciales || null
+          })
+          .eq('id', editBookingId);
+
+        if (error) throw error;
+      } catch (err) {
+        console.error('Error actualizando reserva en Supabase:', err);
+        showToast('Error de conexión al guardar los cambios en la base de datos.', 'error');
+        return;
+      }
+    }
+
+    setBookings(prev => prev.map(b => {
+      if (b.id === editBookingId) {
+        return {
+          ...b,
+          nombreCliente: editNombreCliente,
+          telefonoCliente: editTelefonoCliente,
+          emailCliente: editEmailCliente || undefined,
+          tourId: editTourId,
+          fechaTour: editFechaTour,
+          horaSalida: editHoraSalida,
+          cantidadAdultos: editCantidadAdultos,
+          cantidadNinos: editCantidadNinos,
+          costoTotal: editCostoTotal,
+          abono: editAbono,
+          saldoPendiente: finalSaldo,
+          estado: editEstado,
+          lanchaId: editLanchaId || undefined,
+          guiaId: editGuiaId || undefined,
+          notasEspeciales: editNotasEspeciales || undefined,
+          historialCambios: [
+            ...(b.historialCambios || []),
+            {
+              fecha: timestamp,
+              usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)',
+              accion: `Reserva editada manualmente. Datos modificados por el personal de backoffice.`
+            }
+          ]
+        };
+      }
+      return b;
+    }));
+
+    showToast(`La reserva ${editBookingId} ha sido modificada con éxito.`, 'success');
+    setEditingBooking(null);
+  };
+
+  const handleDeleteClient = (clientId: string, clientName: string) => {
+    if (persona !== 'administrador') {
+      showToast('Acceso Denegado: Solo el Administrador puede eliminar clientes.', 'error');
+      return;
+    }
+    showConfirm(
+      'Confirmar Eliminación de Cliente',
+      `¿Está seguro de que desea eliminar permanentemente al cliente "${clientName}"? Esta acción no se puede deshacer y borrará su ficha de contacto de la base de datos.`,
+      async () => {
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase
+              .from('clients')
+              .delete()
+              .eq('id', clientId);
+            if (error) throw error;
+          } catch (err) {
+            console.error('Error eliminando cliente de Supabase:', err);
+            showToast('Error de conexión al eliminar el cliente.', 'error');
+            return;
+          }
+        }
+        setClients(prev => prev.filter(c => c.id !== clientId));
+        showToast(`El cliente "${clientName}" ha sido eliminado con éxito.`, 'success');
+        if (editingClientId === clientId) {
+          setEditingClientId(null);
+          setNewCliName('');
+          setNewCliPhone('');
+          setNewCliEmail('');
+          setNewCliNotes('');
+        }
       }
     );
   };
@@ -4232,6 +4560,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         <span className="text-slate-400 block font-semibold">Saldo Pendiente (Muelle)</span>
                         <span className="text-rose-600 font-black font-mono">${trackedBooking.saldoPendiente.toFixed(2)}</span>
                       </div>
+                      {trackedBooking.lanchaId && (
+                        <div>
+                          <span className="text-slate-400 block font-semibold">⛵ Lancha Asignada</span>
+                          <span className="text-slate-800 font-bold">{boats.find(b => b.id === trackedBooking.lanchaId)?.nombre || 'Asignada'}</span>
+                        </div>
+                      )}
+                      {trackedBooking.guiaId && (
+                        <div>
+                          <span className="text-slate-400 block font-semibold">👤 Guía / Capitán</span>
+                          <span className="text-slate-800 font-bold">{guides.find(g => g.id === trackedBooking.guiaId)?.nombre || 'Asignado'}</span>
+                        </div>
+                      )}
                     </div>
 
                     {(() => {
@@ -4323,18 +4663,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                         {pago.estado === 'aprobado' ? 'Aprobado' :
                                          pago.estado === 'rechazado' ? 'Rechazado' : 'Pendiente'}
                                       </span>
-                                      {pago.comprobanteUrl && (
-                                        <button
-                                          onClick={() => {
-                                            setLightboxUrl(pago.comprobanteUrl || '');
-                                            setLightboxTitle(`Abono de ${trackedBooking.nombreCliente} - $${pago.monto}`);
-                                          }}
-                                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
-                                          title="Ver comprobante"
-                                        >
-                                          <Eye size={13} />
-                                        </button>
-                                      )}
+                                      {/* Document view removed for customers as requested */}
                                     </div>
                                   </div>
                                 ))}
@@ -4342,143 +4671,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             )}
                           </div>
 
-                          {/* Opciones de Acciones (Nuevo abono o cancelar) */}
+                          {/* Información de saldo pendiente */}
                           {trackedBooking.saldoPendiente > 0 && trackedBooking.estado !== 'cancelada' && (
-                            <div className="mt-2 pt-2 border-t border-slate-100 flex flex-col gap-3">
-                              <div className="flex gap-2">
-                                <button
-                                  onClick={() => {
-                                    setShowClientPayForm(!showClientPayForm);
-                                    setClientPayAmount(trackedBooking.saldoPendiente);
-                                  }}
-                                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                                  id="btn-trigger-abono-form"
-                                >
-                                  <PlusCircle size={14} />
-                                  {showClientPayForm ? 'Ocultar Formulario' : 'Registrar Nuevo Abono'}
-                                </button>
-                                
-                                <button
-                                  onClick={() => handleCancelBooking(trackedBooking.id)}
-                                  className="py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-100 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                                  id="btn-client-cancel-booking"
-                                >
-                                  <XCircle size={14} />
-                                  Cancelar Reserva
-                                </button>
-                              </div>
-
-                              {showClientPayForm && (
-                                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col gap-3 text-xs">
-                                  <h6 className="font-bold text-slate-800 text-xs uppercase tracking-wider pb-1.5 border-b border-slate-200 flex items-center gap-1">
-                                    <Sparkles size={14} className="text-amber-500" />
-                                    <span>Realizar Pago Adicional</span>
-                                  </h6>
-                                  
-                                  <div>
-                                    <label className="block text-slate-500 font-semibold mb-1">Monto a Abonar (USD)</label>
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      max={trackedBooking.saldoPendiente}
-                                      value={clientPayAmount || ''}
-                                      onChange={(e) => setClientPayAmount(Math.min(trackedBooking.saldoPendiente, parseFloat(e.target.value) || 0))}
-                                      className="w-full bg-white border border-slate-200 p-2 rounded-lg font-mono text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                                    />
-                                    <span className="text-[10px] text-slate-400 block mt-0.5">Saldo pendiente máximo: ${trackedBooking.saldoPendiente.toFixed(2)}</span>
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-slate-500 font-semibold mb-1">Método de Pago</label>
-                                    <select
-                                      value={clientPayMethod}
-                                      onChange={(e) => setClientPayMethod(e.target.value as any)}
-                                      className="w-full bg-white border border-slate-200 p-2 rounded-lg text-slate-800 focus:outline-none"
-                                    >
-                                      <option value="Yappy">Yappy</option>
-                                      <option value="ACH">Transferencia ACH</option>
-                                    </select>
-                                  </div>
-
-                                  {clientPayMethod !== 'Efectivo' && (
-                                    <div className="bg-blue-50 border border-blue-200 p-2.5 rounded-lg text-[11px] text-blue-950 flex flex-col gap-1.5 leading-relaxed">
-                                      <span className="font-bold flex items-center gap-1"><AlertCircle size={13} className="text-blue-600" />Datos de Transferencia:</span>
-                                      {clientPayMethod === 'Yappy' ? (
-                                        <span>📱 Yappy: Busque el comercio <strong>@travelbocachica</strong> en su App Banco General.</span>
-                                      ) : (
-                                        <span>🏦 Banco General | Cuenta Corriente: <strong>03-01-998877-6</strong><br />Titular: Travel Boca Chica S.A.</span>
-                                      )}
-                                      <div className="mt-1 p-1 bg-blue-100 border border-blue-200 rounded text-[10px] font-bold text-blue-950">
-                                        Escribir descripción: Abono de {trackedBooking.nombreCliente}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {clientPayMethod !== 'Efectivo' && (
-                                    <div>
-                                      <label className="block text-slate-500 font-semibold mb-1">Subir Foto o PDF del Comprobante</label>
-                                      <div className="border-2 border-dashed border-slate-300 rounded-lg p-3 text-center cursor-pointer hover:bg-slate-100 transition-all relative">
-                                        <input
-                                          type="file"
-                                          accept="image/*,application/pdf"
-                                          onChange={(e) => {
-                                            const file = e.target.files?.[0];
-                                            if (file) {
-                                              const reader = new FileReader();
-                                              reader.onloadend = () => {
-                                                setClientPayFileName(file.name);
-                                                setClientPayFileUrl(reader.result as string);
-                                                setClientPayFileType(file.type);
-                                              };
-                                              reader.readAsDataURL(file);
-                                            }
-                                          }}
-                                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                        />
-                                        <div className="flex flex-col items-center gap-1 text-slate-500">
-                                          <Upload size={18} />
-                                          {clientPayFileName ? (
-                                            <span className="text-[11px] font-bold text-slate-800 truncate max-w-[180px] block">{clientPayFileName}</span>
-                                          ) : (
-                                            <span className="text-[10px] text-slate-400">Seleccionar imagen o PDF</span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  <div>
-                                    <label className="block text-slate-500 font-semibold mb-1">Comentario / Nota (Opcional)</label>
-                                    <textarea
-                                      value={clientPayNotes}
-                                      onChange={(e) => setClientPayNotes(e.target.value)}
-                                      placeholder="Ej. Transferencia parcial..."
-                                      className="w-full bg-white border border-slate-200 p-2 rounded-lg text-slate-800 h-14 resize-none"
-                                    />
-                                  </div>
-
-                                  <button
-                                    onClick={() => handleRecordClientPayment(
-                                      trackedBooking.id,
-                                      clientPayAmount,
-                                      clientPayMethod,
-                                      clientPayFileUrl,
-                                      clientPayFileName,
-                                      clientPayFileType,
-                                      clientPayNotes
-                                    )}
-                                    disabled={uploadProgress || (clientPayMethod !== 'Efectivo' && !clientPayFileName)}
-                                    className={`w-full py-2 rounded-lg font-bold text-xs text-white transition-all flex items-center justify-center gap-1.5 ${
-                                      uploadProgress || (clientPayMethod !== 'Efectivo' && !clientPayFileName)
-                                        ? 'bg-slate-300 cursor-not-allowed'
-                                        : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
-                                    }`}
-                                  >
-                                    <Upload size={14} />
-                                    {uploadProgress ? 'Enviando...' : 'Enviar Abono para Validación'}
-                                  </button>
-                                </div>
-                              )}
+                            <div className="mt-3 p-3 bg-slate-50 border border-slate-200 rounded-xl text-center text-[11px] text-slate-500 font-medium leading-relaxed">
+                              Por favor, salde el saldo deudor pendiente de <strong className="font-mono text-rose-600 font-bold">${trackedBooking.saldoPendiente.toFixed(2)}</strong> directamente en el muelle el día de su viaje en efectivo o mediante el método coordinado con el administrador.
                             </div>
                           )}
                         </div>
@@ -4541,6 +4737,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   className="w-full bg-slate-800 border border-slate-700 text-amber-400 font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400 appearance-none"
                 >
                   <option value="dashboard">📊 Resumen Diario</option>
+                  <option value="validation">💰 Validación Pagos ({bookings.filter(b => b.estado === 'pendiente_validacion').length})</option>
                   <option value="bookings">📅 Agenda de Reservas</option>
                   <option value="new_manual">➕ Nueva Reserva (Llamada/WA)</option>
                   <option value="clients">👥 Directorio Clientes</option>
@@ -4561,6 +4758,15 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   id="op-subtab-dashboard"
                 >
                   Resumen Diario
+                </button>
+                <button
+                  onClick={() => setOperatorSubTab('validation')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operatorSubTab === 'validation' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="op-subtab-val"
+                >
+                  Validación Pagos ({bookings.filter(b => b.estado === 'pendiente_validacion').length})
                 </button>
                 <button
                   onClick={() => setOperatorSubTab('bookings')}
@@ -4854,7 +5060,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                 <td className="p-3 text-right">
                                   <div className="flex flex-col items-end">
                                     <span className="font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</span>
-                                    {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                    {b.estado !== 'cancelada' && b.saldoPendiente > 0 && (
                                       <button
                                         onClick={() => {
                                           setOperatorPaymentBooking(b);
@@ -4943,6 +5149,24 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                       id={`btn-agenda-cancel-${b.id}`}
                                     >
                                       <Ban size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => handleStartEditBooking(b)}
+                                    className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors cursor-pointer"
+                                    title="Editar Reserva"
+                                    id={`btn-op-agenda-edit-${b.id}`}
+                                  >
+                                    <Edit2 size={13} />
+                                  </button>
+                                  {persona === 'administrador' && (
+                                    <button
+                                      onClick={() => handleDeleteBooking(b.id)}
+                                      className="p-1.5 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors cursor-pointer"
+                                      title="Eliminar Reserva (Solo Admin)"
+                                      id={`btn-op-agenda-delete-${b.id}`}
+                                    >
+                                      <Trash2 size={13} />
                                     </button>
                                   )}
                                 </td>
@@ -5540,6 +5764,325 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 </div>
               </div>
             )}
+
+            {operatorSubTab === 'validation' && (
+              <div className="flex flex-col gap-6" id="op-validation-view">
+                <div className="bg-white border rounded-xl p-5 shadow-sm">
+                  <h4 className="font-bold text-slate-900 text-sm mb-4 flex items-center gap-1.5">
+                    <FileCheck className="text-amber-500" size={16} />
+                    Módulo de Auditoría y Validación de Transferencias (Operador)
+                  </h4>
+                  
+                  {bookings.filter(b => b.estado === 'pendiente_validacion').length === 0 ? (
+                    <div className="text-center py-12 text-slate-400 text-sm">
+                      <FileCheck className="mx-auto text-slate-300 mb-2" size={32} />
+                      ¡Buen trabajo! No quedan comprobantes de pago por validar en el sistema.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                      {/* Left side: validation queue */}
+                      <div className="md:col-span-5 border-r md:pr-6 flex flex-col gap-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Bandeja de Entrada ({bookings.filter(b => b.estado === 'pendiente_validacion').length})</span>
+                        {bookings.filter(b => b.estado === 'pendiente_validacion').map(b => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => handleSelectValidation(b)}
+                            className={`w-full text-left p-3 rounded-lg border transition-all flex flex-col gap-1 ${
+                              selectedValidationBooking?.id === b.id ? 'bg-amber-50 border-amber-500 shadow-sm' : 'hover:bg-slate-50'
+                            }`}
+                            id={`btn-queue-booking-op-${b.id}`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono font-black text-slate-900">{b.id}</span>
+                              <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-100 text-[9px] font-bold">{b.metodoPago}</span>
+                            </div>
+                            <span className="font-bold text-xs text-slate-700">{b.nombreCliente}</span>
+                            <span className="text-[10px] text-slate-400">{b.fechaTour} | {b.telefonoCliente}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Right side: auditor panel */}
+                      <div className="md:col-span-7">
+                        {selectedValidationBooking ? (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex flex-col gap-4">
+                            <div className="border-b pb-3 flex justify-between items-start">
+                              <div>
+                                <h5 className="font-black text-slate-900 text-sm">Auditor de Pago: {selectedValidationBooking.id}</h5>
+                                <p className="text-[10px] text-slate-400 mt-0.5">Cargado el {selectedValidationBooking.fechaCreacion.split('T')[0]}</p>
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                    📅 Fecha del viaje: {selectedValidationBooking.fechaTour}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                    ⏰ Salida: {selectedValidationBooking.horaSalida}
+                                  </span>
+                                </div>
+                              </div>
+                              <span className="text-xs font-bold bg-white px-2.5 py-1 rounded border">Costo Total: <span className="font-mono text-slate-900 font-bold">${selectedValidationBooking.costoTotal.toFixed(2)}</span></span>
+                            </div>
+
+                             {/* Comprobante de Pago Adjuntado */}
+                             <div>
+                               <span className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Comprobante de Pago Adjuntado</span>
+                               {selectedValidationBooking.comprobanteUrl ? (
+                                 <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col gap-3 shadow-sm">
+                                   <div className="flex items-center justify-between border-b pb-2">
+                                     <div className="flex items-center gap-1.5">
+                                       <FileText size={16} className="text-indigo-600" />
+                                       <span className="text-xs font-bold text-slate-800 truncate max-w-[180px]">
+                                         {selectedValidationBooking.comprobanteName || 'comprobante_pago.png'}
+                                       </span>
+                                     </div>
+                                     <span className="text-[9px] font-black uppercase bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-100">
+                                       {selectedValidationBooking.metodoPago}
+                                     </span>
+                                   </div>
+
+                                   {/* Render PDF vs Image */}
+                                   {selectedValidationBooking.comprobanteType?.startsWith('application/pdf') || 
+                                    selectedValidationBooking.comprobanteName?.endsWith('.pdf') ||
+                                    selectedValidationBooking.comprobanteUrl.startsWith('data:application/pdf') ? (
+                                     <div className="bg-slate-50 border rounded-lg p-4 flex flex-col items-center gap-2 text-center">
+                                       <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                                         <File size={24} />
+                                       </div>
+                                       <div>
+                                         <span className="text-xs font-bold text-slate-700 block">Archivo de Pago PDF</span>
+                                         <span className="text-[10px] text-slate-400 block mt-0.5">Soportado en navegadores estándar</span>
+                                       </div>
+                                       <button
+                                         type="button"
+                                         onClick={() => {
+                                           setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                           setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
+                                         }}
+                                         className="mt-1 px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] rounded transition-colors flex items-center gap-1 cursor-pointer"
+                                       >
+                                         <Eye size={12} />
+                                         Visualizar PDF completo
+                                       </button>
+                                     </div>
+                                   ) : (
+                                     <div className="flex flex-col gap-2">
+                                       <div className="relative border rounded-lg overflow-hidden bg-slate-100 max-h-[160px] flex items-center justify-center group">
+                                         <img 
+                                           src={selectedValidationBooking.comprobanteUrl} 
+                                           alt="Comprobante de pago" 
+                                           className="object-contain max-h-[150px] w-full"
+                                           referrerPolicy="no-referrer"
+                                         />
+                                         <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                           <button 
+                                             type="button"
+                                             onClick={() => {
+                                               setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                               setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
+                                             }}
+                                             className="px-2.5 py-1.5 bg-white text-slate-900 font-bold text-[10px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
+                                           >
+                                             <Eye size={11} />
+                                             Ver tamaño completo
+                                           </button>
+                                         </div>
+                                       </div>
+                                       <div className="text-[10px] text-slate-400 text-center">
+                                         Pase el cursor sobre la imagen para ampliar o ver en tamaño completo.
+                                       </div>
+                                     </div>
+                                   )}
+                                   
+                                   {/* Bank Metadata Overlay */}
+                                   <div className="bg-slate-50 p-2.5 rounded text-[10px] text-slate-500 font-mono flex flex-col gap-1 border border-slate-100">
+                                     <div><span className="font-bold text-slate-700">Entidad:</span> Banco General Panamá (Simulado ACH/Yappy)</div>
+                                     <div><span className="font-bold text-slate-700">Origen:</span> {selectedValidationBooking.nombreCliente}</div>
+                                     <div><span className="font-bold text-slate-700">Código de Referencia:</span> {selectedValidationBooking.id}-REF</div>
+                                   </div>
+                                 </div>
+                               ) : (
+                                 <div className="bg-slate-100 text-slate-400 p-8 text-center rounded-lg text-xs">
+                                   No hay comprobante cargado.
+                                 </div>
+                               )}
+                             </div>
+
+                             {/* Auditor Assign Forms */}
+                             <form onSubmit={handleConfirmValidation} className="flex flex-col gap-4 border-t pt-4">
+                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                 <div>
+                                   <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">1. Asignar Lancha Turística</label>
+                                   <select
+                                     value={valBoatId}
+                                     onChange={(e) => setValBoatId(e.target.value)}
+                                     className={`w-full bg-white border p-2 rounded text-xs font-semibold ${resourceConflicts.boatConflict ? 'border-amber-400 text-amber-900 bg-amber-50' : 'text-slate-800'}`}
+                                     id="op-validation-select-boat"
+                                     required
+                                   >
+                                     <option value="">-- Seleccionar Lancha --</option>
+                                     {boats.map(bt => (
+                                       <option key={bt.id} value={bt.id}>
+                                         ⛵ {bt.nombre} (Cap: {bt.capacidadMax} pax) - {bt.estado === 'mantenimiento' ? '🔧 Mantenimiento' : '✓ Activa'}
+                                       </option>
+                                     ))}
+                                   </select>
+                                   {resourceConflicts.boatConflict && (
+                                     <span className="text-[9.5px] text-amber-600 font-bold block mt-1">⚠️ ¡Alerta! Esta lancha ya está asignada en esta fecha.</span>
+                                   )}
+                                 </div>
+
+                                 <div>
+                                   <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">2. Asignar Guía / Capitán</label>
+                                   <select
+                                     value={valGuideId}
+                                     onChange={(e) => setValGuideId(e.target.value)}
+                                     className={`w-full bg-white border p-2 rounded text-xs font-semibold ${resourceConflicts.guideConflict ? 'border-amber-400 text-amber-900 bg-amber-50' : 'text-slate-800'}`}
+                                     id="op-validation-select-guide"
+                                     required
+                                   >
+                                     <option value="">-- Seleccionar Capitán --</option>
+                                     {guides.map(g => (
+                                       <option key={g.id} value={g.id}>
+                                         👤 {g.nombre} - {g.estado === 'ocupado' ? '🔴 Ocupado' : '🟢 Libre'}
+                                       </option>
+                                     ))}
+                                   </select>
+                                   {resourceConflicts.guideConflict && (
+                                     <span className="text-[9.5px] text-amber-600 font-bold block mt-1">⚠️ ¡Alerta! Este guía ya está asignado en esta fecha.</span>
+                                   )}
+                                 </div>
+                                </div>
+
+                               {/* INFORMACIÓN DE PASAJEROS Y CAPACIDAD DE LANCHAS */}
+                               <div className="bg-sky-50 border border-sky-100 rounded-lg p-3 text-xs flex flex-col gap-1.5 shadow-sm">
+                                 <div className="flex justify-between items-center">
+                                   <span className="font-bold text-slate-700 flex items-center gap-1">
+                                     👥 Pasajeros de la Reserva: <span className="text-sky-800 font-extrabold text-sm font-mono">{selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos} personas</span>
+                                   </span>
+                                   <span className="text-[10px] text-slate-500 font-medium">({selectedValidationBooking.cantidadAdultos} Adultos, {selectedValidationBooking.cantidadNinos} Niños)</span>
+                                 </div>
+                                 {valBoatId && (
+                                   <div className="flex justify-between items-center border-t border-sky-100/70 pt-1.5 mt-0.5">
+                                     <span className="font-bold text-slate-700 flex items-center gap-1">
+                                       ⛵ Lancha Asignada: <span className="text-slate-800 font-extrabold">{boats.find(b => b.id === valBoatId)?.nombre || 'Indefinida'}</span>
+                                     </span>
+                                     <span className="text-[10px] font-bold bg-white text-slate-700 border px-1.5 py-0.5 rounded">
+                                       Capacidad Lancha: <span className="font-mono text-emerald-600 font-extrabold">{boats.find(b => b.id === valBoatId)?.capacidadMax || 0} personas</span>
+                                     </span>
+                                   </div>
+                                 )}
+                               </div>
+
+                               {/* SUGERENCIAS DE VIAJES COMPARTIDOS EXISTENTES */}
+                               {existingTrips.length > 0 && (
+                                 <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-lg flex flex-col gap-2 shadow-sm">
+                                   <div className="flex items-center gap-1">
+                                     <Sparkles className="text-indigo-600 animate-pulse shrink-0" size={13} />
+                                     <span className="text-[10px] font-bold text-indigo-950 uppercase">💡 Viajes Programados Existentes (Grupo Compartido):</span>
+                                   </div>
+                                   <span className="text-[9.5px] text-indigo-800 leading-normal">
+                                     Hay otras lanchas confirmadas saliendo el <strong>{selectedValidationBooking.fechaTour}</strong> a las <strong>{selectedValidationBooking.horaSalida}</strong>. Puedes asignar este mismo grupo si la capacidad lo permite:
+                                   </span>
+                                   <div className="flex flex-col gap-1.5 mt-1">
+                                     {existingTrips.map(trip => {
+                                       const totalNewPax = selectedValidationBooking.cantidadAdultos + selectedValidationBooking.cantidadNinos;
+                                       const canFit = trip.currentPax + totalNewPax <= trip.capacityMax;
+                                       return (
+                                         <div 
+                                           key={trip.boatId} 
+                                           className="bg-white border border-slate-200 rounded-md p-2 flex items-center justify-between hover:border-indigo-400 transition-colors"
+                                         >
+                                           <div className="flex flex-col">
+                                             <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                                               ⛵ {trip.boatName} <span className="font-mono text-[9.5px] font-normal text-slate-500">(Cap: {trip.capacityMax})</span>
+                                             </span>
+                                             <span className="text-[9.5px] text-slate-500">
+                                               Capitán: {trip.guideName} | Ocupación: <span className={`font-mono font-bold ${canFit ? 'text-emerald-600' : 'text-rose-600'}`}>{trip.currentPax}/{trip.capacityMax}</span>
+                                             </span>
+                                             <span className="text-[8.5px] text-slate-400 italic truncate max-w-[200px]">En viaje: {trip.clientNames}</span>
+                                           </div>
+                                           {canFit ? (
+                                             <button
+                                               type="button"
+                                               onClick={() => {
+                                                 setValBoatId(trip.boatId);
+                                                 setValGuideId(trip.guideId);
+                                                 showToast(`Asignado en grupo compartido con lancha ${trip.boatName}.`, 'success');
+                                               }}
+                                               className="px-2.5 py-1 bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-[10px] rounded transition-all cursor-pointer"
+                                             >
+                                               Agrupar aquí
+                                             </button>
+                                           ) : (
+                                             <span className="text-[9.5px] text-rose-500 font-bold">Lancha Llena</span>
+                                           )}
+                                         </div>
+                                       );
+                                     })}
+                                   </div>
+                                 </div>
+                               )}
+
+                               <div>
+                                 <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Monto Validado del Abono ($)</label>
+                                 <input
+                                   type="number"
+                                   min="0"
+                                   step="any"
+                                   value={valAbono}
+                                   onChange={(e) => setValAbono(parseFloat(e.target.value) || 0)}
+                                   className="w-full bg-white border p-2 rounded text-xs font-mono font-bold text-emerald-800"
+                                   id="op-validation-val-abono-input"
+                                   required
+                                 />
+                                 <span className="text-[9.5px] text-slate-400 mt-1 block">Modifique si la transferencia real recibida difiere del abono solicitado.</span>
+                               </div>
+
+                               <div>
+                                 <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Comentario para el Cliente (Mensaje de Confirmación / Rechazo)</label>
+                                 <textarea
+                                   placeholder="Ej: Hola! Hemos confirmado tu pago de $45 y reservado la lancha Don Lucho. Nos vemos el sábado a las 8 AM en el muelle público de Boca Chica."
+                                   value={valMessage}
+                                   onChange={(e) => setValMessage(e.target.value)}
+                                   className="w-full bg-white border p-2 rounded text-xs h-16 text-slate-800"
+                                   id="op-validation-val-message-input"
+                                 />
+                               </div>
+
+                               <div className="flex gap-2 border-t pt-3 mt-1">
+                                 <button
+                                   type="button"
+                                   onClick={handleRejectValidation}
+                                   className="flex-1 py-2 bg-rose-100 hover:bg-rose-200 text-rose-900 font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                   id="btn-op-reject-validation-action"
+                                 >
+                                   <XCircle size={14} />
+                                   Rechazar Pago
+                                 </button>
+                                 <button
+                                   type="submit"
+                                   className="flex-[2] py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs rounded-lg shadow-sm transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                   id="btn-op-confirm-validation-action"
+                                 >
+                                   <CheckCircle2 size={14} />
+                                   Confirmar y Registrar Reserva
+                                 </button>
+                               </div>
+                             </form>
+                          </div>
+                        ) : (
+                          <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400 bg-slate-50 border border-dashed rounded-xl">
+                            <FileCheck size={36} className="text-slate-300 mb-2" />
+                            <span className="text-xs font-bold block text-slate-500">Ninguna Reserva Seleccionada</span>
+                            <span className="text-[10px] text-slate-400 max-w-[200px] mt-1">Selecciona una reserva de la bandeja izquierda para auditar su comprobante y asignar lancha.</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -5947,19 +6490,22 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                             </div>
                                           )}
                                         </div>
-                                        {p.comprobanteUrl && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setLightboxUrl(p.comprobanteUrl!);
-                                              setLightboxTitle(p.comprobanteName || `Comprobante Abono-${idx + 1}`);
-                                            }}
-                                            className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border rounded text-[10px] font-bold flex items-center gap-1 self-start sm:self-auto cursor-pointer"
-                                          >
-                                            <Eye size={10} />
-                                            Ver Comprobante
-                                          </button>
-                                        )}
+                                        <div className="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
+                                          {p.comprobanteUrl && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setLightboxUrl(p.comprobanteUrl!);
+                                                setLightboxTitle(p.comprobanteName || `Comprobante Abono-${idx + 1}`);
+                                              }}
+                                              className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                            >
+                                              <Eye size={10} />
+                                              Ver Comprobante
+                                            </button>
+                                          )}
+                                          {/* Individual approve/reject buttons removed as requested to keep only the bottom form actions */}
+                                        </div>
                                       </div>
                                     );
                                   });
@@ -5969,22 +6515,31 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                             {/* Logistics and authorization form */}
                             <form onSubmit={handleConfirmValidation} className="flex flex-col gap-3">
-                              <div className="grid grid-cols-2 gap-3">
+                              <div className="grid grid-cols-2 gap-3 bg-slate-100/60 p-3.5 rounded-xl border border-slate-200">
                                 <div>
-                                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Abono Validado Recibido ($)</label>
+                                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Monto de Pago Recibido ($)</label>
                                   <input 
                                     type="number" 
+                                    step="0.01"
                                     value={valAbono}
                                     onChange={(e) => setValAbono(parseFloat(e.target.value) || 0)}
-                                    className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-mono font-bold"
+                                    className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-mono font-bold focus:ring-1 focus:ring-slate-400 focus:outline-none"
                                     id="admin-validate-abono-input"
                                     required
                                   />
+                                  <span className="block text-[9px] text-slate-400 mt-1 font-medium leading-normal">
+                                    Monto de la transferencia actual que se está validando.
+                                  </span>
                                 </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Saldo deudor calculado</label>
-                                  <div className="bg-white border p-2 rounded text-xs text-rose-600 font-mono font-bold">
-                                    ${Math.max(0, selectedValidationBooking.costoTotal - valAbono).toFixed(2)}
+                                <div className="flex flex-col gap-1 text-xs justify-center pl-2">
+                                  <div className="text-[11px] text-slate-500 font-medium leading-normal">
+                                    Abono Previo: <strong className="text-slate-700 font-mono">${selectedValidationBooking.abono.toFixed(2)}</strong>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 font-medium leading-normal">
+                                    Nuevo Abono Total: <strong className="text-emerald-700 font-mono">${(selectedValidationBooking.abono + valAbono).toFixed(2)}</strong>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 font-medium leading-normal border-t border-slate-200/60 pt-1 mt-0.5">
+                                    Saldo Deudor Resultante: <strong className="text-rose-600 font-mono">${Math.max(0, selectedValidationBooking.costoTotal - (selectedValidationBooking.abono + valAbono)).toFixed(2)}</strong>
                                   </div>
                                 </div>
                               </div>
@@ -7043,7 +7598,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                 <td className="p-3 text-right">
                                   <div className="flex flex-col items-end">
                                     <span className="font-mono text-rose-600 font-bold">${b.saldoPendiente.toFixed(2)}</span>
-                                    {b.estado === 'confirmada' && b.saldoPendiente > 0 && (
+                                    {b.estado !== 'cancelada' && b.saldoPendiente > 0 && (
                                       <button
                                         onClick={() => {
                                           setOperatorPaymentBooking(b);
@@ -7132,6 +7687,24 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                       id={`btn-admin-agenda-cancel-${b.id}`}
                                     >
                                       <Ban size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => handleStartEditBooking(b)}
+                                    className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 transition-colors cursor-pointer"
+                                    title="Editar Reserva"
+                                    id={`btn-admin-agenda-edit-${b.id}`}
+                                  >
+                                    <Edit2 size={13} />
+                                  </button>
+                                  {persona === 'administrador' && (
+                                    <button
+                                      onClick={() => handleDeleteBooking(b.id)}
+                                      className="p-1.5 hover:bg-rose-50 rounded-lg text-rose-600 hover:text-rose-700 transition-colors cursor-pointer"
+                                      title="Eliminar Reserva"
+                                      id={`btn-admin-agenda-delete-${b.id}`}
+                                    >
+                                      <Trash2 size={13} />
                                     </button>
                                   )}
                                 </td>
@@ -8594,6 +9167,236 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
               >
                 ✕
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* MODAL FOR EDITING EXISTING BOOKING */}
+        {/* ========================================================================= */}
+        {editingBooking && (
+          <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[115] flex items-center justify-center p-4 overflow-y-auto" id="edit-booking-modal-overlay">
+            <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scale-in">
+              <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-900 text-white">
+                <div className="flex items-center gap-2">
+                  <Compass className="text-amber-400" size={18} />
+                  <span className="font-bold text-sm">Editar Reserva Registrada: {editingBooking.id}</span>
+                </div>
+                <button
+                  onClick={() => setEditingBooking(null)}
+                  className="p-2 hover:bg-slate-800 rounded-lg text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  type="button"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEditBooking} className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Client Info */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Nombre del Turista / Cliente</label>
+                    <input
+                      type="text"
+                      value={editNombreCliente}
+                      onChange={(e) => setEditNombreCliente(e.target.value)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Teléfono (WhatsApp)</label>
+                    <input
+                      type="text"
+                      value={editTelefonoCliente}
+                      onChange={(e) => setEditTelefonoCliente(e.target.value)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-mono"
+                      required
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Correo Electrónico (Opcional)</label>
+                    <input
+                      type="email"
+                      value={editEmailCliente}
+                      onChange={(e) => setEditEmailCliente(e.target.value)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800"
+                    />
+                  </div>
+
+                  {/* Date & Tour */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Paquete / Destino Turístico</label>
+                    <select
+                      value={editTourId}
+                      onChange={(e) => setEditTourId(e.target.value)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold"
+                      required
+                    >
+                      {tours.map(t => (
+                        <option key={t.id} value={t.id}>🏖️ {t.titulo} (${t.precioAdulto}/ad, ${t.precioNino}/niño)</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Fecha Programada</label>
+                    <input
+                      type="date"
+                      value={editFechaTour}
+                      onChange={(e) => setEditFechaTour(e.target.value)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Hora de Salida</label>
+                    <select
+                      value={editHoraSalida}
+                      onChange={(e) => setEditHoraSalida(e.target.value)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold"
+                      required
+                    >
+                      <option value="07:00">07:00 AM</option>
+                      <option value="07:30">07:30 AM</option>
+                      <option value="08:00">08:00 AM (Recomendado)</option>
+                      <option value="08:30">08:30 AM</option>
+                      <option value="09:00">09:00 AM</option>
+                      <option value="09:30">09:30 AM</option>
+                      <option value="10:00">10:00 AM</option>
+                    </select>
+                  </div>
+
+                  {/* Pax Quantities */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Adultos</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={editCantidadAdultos}
+                        onChange={(e) => setEditCantidadAdultos(parseInt(e.target.value) || 1)}
+                        className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold font-mono text-center"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Niños</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={editCantidadNinos}
+                        onChange={(e) => setEditCantidadNinos(parseInt(e.target.value) || 0)}
+                        className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold font-mono text-center"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {/* Total Cost & Abono */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Costo Total Calculado ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editCostoTotal}
+                      onChange={(e) => setEditCostoTotal(parseFloat(e.target.value) || 0)}
+                      className="w-full bg-amber-50 border border-amber-200 p-2 rounded text-xs text-slate-800 font-bold font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Monto de Abono Recibido ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editAbono}
+                      onChange={(e) => setEditAbono(parseFloat(e.target.value) || 0)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-emerald-800 font-bold font-mono"
+                      required
+                    />
+                  </div>
+
+                  {/* Booking Status */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Estado de la Reserva</label>
+                    <select
+                      value={editEstado}
+                      onChange={(e) => setEditEstado(e.target.value as any)}
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 font-bold"
+                      required
+                    >
+                      <option value="pendiente_pago">⏳ Pendiente de Pago</option>
+                      <option value="pendiente_validacion">🔍 Pendiente de Validación</option>
+                      <option value="confirmada">🟢 Confirmada y Programada</option>
+                      <option value="cancelada">🔴 Cancelada</option>
+                    </select>
+                  </div>
+
+                  {/* Resource Assignments */}
+                  {editEstado === 'confirmada' ? (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Asignar Lancha Turística</label>
+                        <select
+                          value={editLanchaId}
+                          onChange={(e) => setEditLanchaId(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-semibold border-indigo-200 focus:ring-indigo-500"
+                        >
+                          <option value="">-- Seleccionar Lancha --</option>
+                          {boats.map(bt => (
+                            <option key={bt.id} value={bt.id}>⛵ {bt.nombre} (Cap: {bt.capacidadMax} pax)</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-500 mb-1">Asignar Capitán / Guía</label>
+                        <select
+                          value={editGuiaId}
+                          onChange={(e) => setEditGuiaId(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-semibold border-indigo-200 focus:ring-indigo-500"
+                        >
+                          <option value="">-- Seleccionar Capitán --</option>
+                          {guides.map(g => (
+                            <option key={g.id} value={g.id}>👤 {g.nombre}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="sm:col-span-2 bg-slate-50 p-2.5 rounded text-[10px] text-slate-500 italic">
+                      Las lanchas y capitanes solo se asignan para reservas en estado **Confirmada**.
+                    </div>
+                  )}
+
+                  {/* Special Notes */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Notas Médicas / Alergias / Indicaciones Especiales</label>
+                    <textarea
+                      value={editNotasEspeciales}
+                      onChange={(e) => setEditNotasEspeciales(e.target.value)}
+                      placeholder="Ej. Silla de ruedas, alergias alimentarias, prefiere lanchas techadas..."
+                      className="w-full bg-slate-50 border p-2 rounded text-xs text-slate-800 h-16"
+                    />
+                  </div>
+                </div>
+
+                {/* Footer Buttons */}
+                <div className="flex justify-end gap-2 border-t pt-4 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingBooking(null)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs rounded-lg shadow-sm transition-colors cursor-pointer"
+                  >
+                    Guardar Cambios
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
