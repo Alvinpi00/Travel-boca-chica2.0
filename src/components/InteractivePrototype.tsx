@@ -1433,8 +1433,8 @@ export default function InteractivePrototype() {
   const [customPrecioNino, setCustomPrecioNino] = useState(25);
   const [manualDate, setManualDate] = useState('2026-07-02');
   const [manualTime, setManualTime] = useState('08:30');
-  const [manualAdults, setManualAdults] = useState(2);
-  const [manualKids, setManualKids] = useState(0);
+  const [manualAdults, setManualAdults] = useState<number | ''>(2);
+  const [manualKids, setManualKids] = useState<number | ''>(0);
   const [manualNotes, setManualNotes] = useState('');
   const [manualPaymentMethod, setManualPaymentMethod] = useState<'ACH' | 'Yappy' | 'Efectivo'>('Efectivo');
   const [manualReceiptName, setManualReceiptName] = useState('');
@@ -4250,8 +4250,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               if (val === '') {
                                 setNumAdults('');
                               } else {
-                                const parsed = parseInt(val);
-                                setNumAdults(isNaN(parsed) ? 1 : Math.max(1, parsed));
+                                const parsed = parseInt(val, 10);
+                                if (!isNaN(parsed)) {
+                                  setNumAdults(parsed);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const val = Number(numAdults);
+                              if (isNaN(val) || val < 1) {
+                                setNumAdults(1);
+                              } else if (val > 20) {
+                                setNumAdults(20);
                               }
                             }}
                             className="w-12 h-8.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 font-black text-center font-mono focus:border-sky-500 focus:ring-1 focus:ring-sky-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
@@ -4286,8 +4296,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               if (val === '') {
                                 setNumKids('');
                               } else {
-                                const parsed = parseInt(val);
-                                setNumKids(isNaN(parsed) ? 0 : Math.max(0, parsed));
+                                const parsed = parseInt(val, 10);
+                                if (!isNaN(parsed)) {
+                                  setNumKids(parsed);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const val = Number(numKids);
+                              if (isNaN(val) || val < 0) {
+                                setNumKids(0);
+                              } else if (val > 20) {
+                                setNumKids(20);
                               }
                             }}
                             className="w-12 h-8.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 font-black text-center font-mono focus:border-sky-500 focus:ring-1 focus:ring-sky-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
@@ -5506,8 +5526,27 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           <input 
                             type="number"
                             min="1"
+                            max="25"
                             value={manualAdults}
-                            onChange={(e) => setManualAdults(parseInt(e.target.value) || 1)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                setManualAdults('');
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!isNaN(parsed)) {
+                                  setManualAdults(parsed);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const val = Number(manualAdults);
+                              if (isNaN(val) || val < 1) {
+                                setManualAdults(1);
+                              } else if (val > 25) {
+                                setManualAdults(25);
+                              }
+                            }}
                             className="w-full bg-slate-50 border p-2 rounded text-xs text-center"
                             id="op-manual-adults"
                           />
@@ -5517,8 +5556,27 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           <input 
                             type="number"
                             min="0"
+                            max="25"
                             value={manualKids}
-                            onChange={(e) => setManualKids(parseInt(e.target.value) || 0)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                setManualKids('');
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!isNaN(parsed)) {
+                                  setManualKids(parsed);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const val = Number(manualKids);
+                              if (isNaN(val) || val < 0) {
+                                setManualKids(0);
+                              } else if (val > 25) {
+                                setManualKids(25);
+                              }
+                            }}
                             className="w-full bg-slate-50 border p-2 rounded text-xs text-center"
                             id="op-manual-kids"
                           />
@@ -8284,8 +8342,27 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           <input 
                             type="number"
                             min="1"
+                            max="25"
                             value={manualAdults}
-                            onChange={(e) => setManualAdults(parseInt(e.target.value) || 1)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                setManualAdults('');
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!isNaN(parsed)) {
+                                  setManualAdults(parsed);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const val = Number(manualAdults);
+                              if (isNaN(val) || val < 1) {
+                                setManualAdults(1);
+                              } else if (val > 25) {
+                                setManualAdults(25);
+                              }
+                            }}
                             className="w-full bg-slate-50 border p-2 rounded text-xs text-center text-slate-800"
                             id="admin-manual-adults"
                           />
@@ -8295,8 +8372,27 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           <input 
                             type="number"
                             min="0"
+                            max="25"
                             value={manualKids}
-                            onChange={(e) => setManualKids(parseInt(e.target.value) || 0)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                setManualKids('');
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!isNaN(parsed)) {
+                                  setManualKids(parsed);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const val = Number(manualKids);
+                              if (isNaN(val) || val < 0) {
+                                setManualKids(0);
+                              } else if (val > 25) {
+                                setManualKids(25);
+                              }
+                            }}
                             className="w-full bg-slate-50 border p-2 rounded text-xs text-center text-slate-800"
                             id="admin-manual-kids"
                           />
