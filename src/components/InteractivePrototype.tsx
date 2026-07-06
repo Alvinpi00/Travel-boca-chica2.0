@@ -8,6 +8,7 @@ import {
 } from '../data/toursData';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ImageCarousel } from './ImageCarousel';
+import bocaChicaImg from '../assets/images/boca_chica_boat_island_1783313997101.jpg';
 import { 
   Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
   Clock, AlertCircle, Sparkles, User, ShieldAlert,
@@ -4061,7 +4062,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                       <div className="w-full md:w-80 shrink-0 aspect-[4/3] rounded-xl overflow-hidden shadow-md">
                         <img 
-                          src="/src/assetss/image/boca_chica_boat_island_1783313997101.jpg" 
+                          src={bocaChicaImg} 
                           alt="Golfo de Chiriquí Boca Chica" 
                           className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
