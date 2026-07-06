@@ -396,7 +396,7 @@ export default function InteractivePrototype() {
         const { data: dbBookings, error: bookingsErr } = await supabase.from('bookings').select('*');
         if (bookingsErr) throw bookingsErr;
 
-        if (dbBookings && dbBookings.length > 0) {
+        if (dbBookings) {
           const mappedBookings: Booking[] = dbBookings.map((b: any) => ({
             id: b.id,
             clienteId: b.client_id || undefined,
@@ -480,12 +480,35 @@ export default function InteractivePrototype() {
     );
   };
 
+  // Clear absolutely all reservations and receipts to start fresh
+  const handleClearAllReservations = () => {
+    showConfirm(
+      'Entregar Todo Limpio',
+      '¿Desea eliminar TODAS las reservas y comprobantes del sistema para dejar la aplicación completamente limpia y lista para entrega?',
+      async () => {
+        setBookings([]);
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { error } = await supabase.from('bookings').delete().neq('id', '');
+            if (error) throw error;
+            showToast('Base de datos limpia y lista para entrega.', 'success');
+          } catch (err: any) {
+            console.error('Error al vaciar Supabase:', err);
+            showToast('Se limpiaron los datos locales, pero hubo un error al limpiar en Supabase: ' + err.message, 'warning');
+          }
+        } else {
+          showToast('Todas las reservas locales han sido eliminadas. Sistema limpio para entrega.', 'success');
+        }
+      }
+    );
+  };
+
   // --- CLIENT PERSONA STATE & LOGIC ---
   const [selectedTourId, setSelectedTourId] = useState(() => tours[0]?.id || 'tour-1');
   const [selectedDate, setSelectedDate] = useState('2026-07-02');
   const [selectedTime, setSelectedTime] = useState('08:30');
-  const [numAdults, setNumAdults] = useState(2);
-  const [numKids, setNumKids] = useState(0);
+  const [numAdults, setNumAdults] = useState<number | ''>(2);
+  const [numKids, setNumKids] = useState<number | ''>(0);
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientEmail, setClientEmail] = useState('');
@@ -530,8 +553,8 @@ export default function InteractivePrototype() {
 
   // Cost calculations
   const costCalculations = useMemo(() => {
-    const costAdults = numAdults * selectedTour.precioAdulto;
-    const costKids = numKids * selectedTour.precioNino;
+    const costAdults = (Number(numAdults) || 0) * selectedTour.precioAdulto;
+    const costKids = (Number(numKids) || 0) * selectedTour.precioNino;
     const total = costAdults + costKids;
     const abonoMinimo = total * 0.50;
     return { costAdults, costKids, total, abonoMinimo };
@@ -550,7 +573,7 @@ export default function InteractivePrototype() {
       .filter(b => b.tourId === selectedTourId && b.fechaTour === selectedDate && b.estado !== 'cancelada')
       .reduce((sum, curr) => sum + curr.cantidadAdultos + curr.cantidadNinos, 0);
 
-    const requestedPax = numAdults + numKids;
+    const requestedPax = (Number(numAdults) || 0) + (Number(numKids) || 0);
     if (existingDatePax + requestedPax > selectedTour.capacidadMax) {
       showToast(`No hay suficientes cupos para esta fecha. Cupos disponibles: ${selectedTour.capacidadMax - existingDatePax}. Por favor seleccione otra fecha o reduzca la cantidad de pasajeros.`, 'error');
       return;
@@ -565,8 +588,8 @@ export default function InteractivePrototype() {
       tourId: selectedTourId,
       fechaTour: selectedDate,
       horaSalida: selectedTime,
-      cantidadAdultos: numAdults,
-      cantidadNinos: numKids,
+      cantidadAdultos: Number(numAdults) || 1,
+      cantidadNinos: Number(numKids) || 0,
       costoTotal: costCalculations.total,
       abono: 0,
       saldoPendiente: costCalculations.total,
@@ -3085,13 +3108,88 @@ export default function InteractivePrototype() {
       };
     }).sort((a, b) => b.reservas - a.reservas);
 
+    // Dynamic metrics for intelligence snippets
+    const dayNames = ['Domingos', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábados'];
+    const dayCounts = [0, 0, 0, 0, 0, 0, 0];
+    
+    filteredBookings.forEach(b => {
+      if (b.fechaTour) {
+        const parts = b.fechaTour.split('-');
+        if (parts.length === 3) {
+          const year = parseInt(parts[0], 10);
+          const month = parseInt(parts[1], 10) - 1;
+          const day = parseInt(parts[2], 10);
+          const d = new Date(year, month, day);
+          const dayOfWeek = d.getDay();
+          dayCounts[dayOfWeek]++;
+        }
+      }
+    });
+
+    const totalValidBookings = filteredBookings.length;
+    let maxDayIndex = 6; // default to Saturday if empty
+    let maxDayPercentage = 0;
+    let maxDayCount = 0;
+
+    if (totalValidBookings > 0) {
+      maxDayIndex = dayCounts.reduce((maxIdx, currentCount, currentIdx, arr) => 
+        currentCount > arr[maxIdx] ? currentIdx : maxIdx, 0
+      );
+      maxDayCount = dayCounts[maxDayIndex];
+      maxDayPercentage = Math.round((maxDayCount / totalValidBookings) * 100);
+    }
+    const maxDayName = dayNames[maxDayIndex];
+
+    // Occupancy percentage based on average boat capacity (12 pax)
+    const totalPax = filteredBookings.reduce((sum, b) => sum + b.cantidadAdultos + b.cantidadNinos, 0);
+    const avgPaxPerBooking = totalValidBookings > 0 ? (totalPax / totalValidBookings).toFixed(1) : '0';
+    const avgBoatCapacity = 12;
+    const occupancyRate = totalValidBookings > 0 ? Math.min(100, Math.round((totalPax / (totalValidBookings * avgBoatCapacity)) * 100)) : 0;
+
+    // Payment methods calculations
+    const paymentCounts: { [key: string]: number } = { Yappy: 0, Transferencia: 0, Efectivo: 0 };
+    filteredBookings.forEach(b => {
+      const method = b.metodoPago || 'Yappy';
+      if (method.toLowerCase().includes('yappy')) {
+        paymentCounts['Yappy']++;
+      } else if (method.toLowerCase().includes('transferencia') || method.toLowerCase().includes('ach')) {
+        paymentCounts['Transferencia']++;
+      } else {
+        paymentCounts['Efectivo']++;
+      }
+    });
+
+    const totalWithPayments = (paymentCounts['Yappy'] + paymentCounts['Transferencia'] + paymentCounts['Efectivo']);
+    let yappyPct = 0;
+    let transPct = 0;
+    let cashPct = 0;
+
+    if (totalWithPayments > 0) {
+      yappyPct = Math.round((paymentCounts['Yappy'] / totalWithPayments) * 100);
+      transPct = Math.round((paymentCounts['Transferencia'] / totalWithPayments) * 100);
+      cashPct = 100 - yappyPct - transPct;
+      if (cashPct < 0) cashPct = 0;
+    } else {
+      yappyPct = 0;
+      transPct = 0;
+      cashPct = 0;
+    }
+
     return {
       totalReservations,
       totalRevenue,
       pendingValidationCount,
       pendingCollectAmount,
       salesByDate,
-      popularToursList
+      popularToursList,
+      maxDayName,
+      maxDayPercentage,
+      maxDayCount,
+      occupancyRate,
+      avgPaxPerBooking,
+      yappyPct,
+      transPct,
+      cashPct
     };
   }, [bookings, tours, reportPeriod, reportStartDate, reportEndDate]);
 
@@ -3963,7 +4061,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                       <div className="w-full md:w-80 shrink-0 aspect-[4/3] rounded-xl overflow-hidden shadow-md">
                         <img 
-                          src="https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=800&q=80" 
+                          src="/src/assets/images/boca_chica_boat_island_1783313997101.jpg" 
                           alt="Golfo de Chiriquí Boca Chica" 
                           className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
@@ -4131,30 +4229,78 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
+                     <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-500 mb-1">Cantidad de Adultos</label>
-                        <input 
-                          type="number" 
-                          min="1" 
-                          max="20"
-                          value={numAdults}
-                          onChange={(e) => setNumAdults(parseInt(e.target.value) || 1)}
-                          className="w-full bg-white border border-slate-200 p-2 rounded-lg text-sm text-slate-800"
-                          id="client-form-adults"
-                        />
+                        <label className="block text-xs font-semibold text-slate-500 mb-2">Cantidad de Adultos</label>
+                        <div className="flex items-center gap-1.5 justify-center sm:justify-start">
+                          <button
+                            type="button"
+                            onClick={() => setNumAdults(prev => Math.max(1, (Number(prev) || 1) - 1))}
+                            className="w-8.5 h-8.5 flex items-center justify-center bg-white border border-slate-200 text-slate-700 font-extrabold rounded-lg text-base hover:bg-slate-100 hover:border-slate-300 active:scale-95 transition-all cursor-pointer shadow-sm select-none"
+                          >
+                            -
+                          </button>
+                          <input 
+                            type="number" 
+                            min="1" 
+                            max="20"
+                            value={numAdults}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                setNumAdults('');
+                              } else {
+                                const parsed = parseInt(val);
+                                setNumAdults(isNaN(parsed) ? 1 : Math.max(1, parsed));
+                              }
+                            }}
+                            className="w-12 h-8.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 font-black text-center font-mono focus:border-sky-500 focus:ring-1 focus:ring-sky-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            id="client-form-adults"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setNumAdults(prev => Math.min(20, (Number(prev) || 1) + 1))}
+                            className="w-8.5 h-8.5 flex items-center justify-center bg-white border border-slate-200 text-slate-700 font-extrabold rounded-lg text-base hover:bg-slate-100 hover:border-slate-300 active:scale-95 transition-all cursor-pointer shadow-sm select-none"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-500 mb-1">Cantidad de Niños</label>
-                        <input 
-                          type="number" 
-                          min="0" 
-                          max="20"
-                          value={numKids}
-                          onChange={(e) => setNumKids(parseInt(e.target.value) || 0)}
-                          className="w-full bg-white border border-slate-200 p-2 rounded-lg text-sm text-slate-800"
-                          id="client-form-kids"
-                        />
+                        <label className="block text-xs font-semibold text-slate-500 mb-2">Cantidad de Niños</label>
+                        <div className="flex items-center gap-1.5 justify-center sm:justify-start">
+                          <button
+                            type="button"
+                            onClick={() => setNumKids(prev => Math.max(0, (Number(prev) || 0) - 1))}
+                            className="w-8.5 h-8.5 flex items-center justify-center bg-white border border-slate-200 text-slate-700 font-extrabold rounded-lg text-base hover:bg-slate-100 hover:border-slate-300 active:scale-95 transition-all cursor-pointer shadow-sm select-none"
+                          >
+                            -
+                          </button>
+                          <input 
+                            type="number" 
+                            min="0" 
+                            max="20"
+                            value={numKids}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                setNumKids('');
+                              } else {
+                                const parsed = parseInt(val);
+                                setNumKids(isNaN(parsed) ? 0 : Math.max(0, parsed));
+                              }
+                            }}
+                            className="w-12 h-8.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 font-black text-center font-mono focus:border-sky-500 focus:ring-1 focus:ring-sky-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            id="client-form-kids"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setNumKids(prev => Math.min(20, (Number(prev) || 0) + 1))}
+                            className="w-8.5 h-8.5 flex items-center justify-center bg-white border border-slate-200 text-slate-700 font-extrabold rounded-lg text-base hover:bg-slate-100 hover:border-slate-300 active:scale-95 transition-all cursor-pointer shadow-sm select-none"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -4575,16 +4721,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
 
                     {(() => {
-                      const displayPagos: Pago[] = [...(trackedBooking.pagos || [])];
+                      const displayPagos: Pago[] = [...(trackedBooking.pagos || [])].map(p => ({
+                        ...p,
+                        comprobanteUrl: undefined,
+                        comprobanteName: undefined,
+                        comprobanteType: undefined
+                      }));
                       if (displayPagos.length === 0 && trackedBooking.comprobanteUrl) {
                         displayPagos.push({
                           id: 'legacy-pago-1',
                           fecha: trackedBooking.fechaCreacion,
                           monto: trackedBooking.abono || (trackedBooking.costoTotal * 0.5),
                           metodo: trackedBooking.metodoPago || 'Yappy',
-                          comprobanteUrl: trackedBooking.comprobanteUrl,
-                          comprobanteName: trackedBooking.comprobanteName,
-                          comprobanteType: trackedBooking.comprobanteType,
                           estado: trackedBooking.estado === 'pendiente_validacion' ? 'pendiente' : 'aprobado'
                         });
                       }
@@ -5835,9 +5983,48 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                          {selectedValidationBooking.comprobanteName || 'comprobante_pago.png'}
                                        </span>
                                      </div>
-                                     <span className="text-[9px] font-black uppercase bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-100">
-                                       {selectedValidationBooking.metodoPago}
-                                     </span>
+                                     <div className="flex items-center gap-1.5">
+                                       <button
+                                         type="button"
+                                         onClick={() => {
+                                           showConfirm(
+                                             'Eliminar Comprobante',
+                                             '¿Desea eliminar el comprobante de pago adjunto de esta reserva de forma permanente para dejarlo limpio? Esto no borrará los datos del pasajero.',
+                                             async () => {
+                                               const bId = selectedValidationBooking.id;
+                                               setBookings(prev => prev.map(b => b.id === bId ? {
+                                                 ...b,
+                                                 comprobanteUrl: undefined,
+                                                 comprobanteName: undefined,
+                                                 comprobanteType: undefined
+                                               } : b));
+                                               
+                                               if (isSupabaseConfigured && supabase) {
+                                                 try {
+                                                   const { error } = await supabase.from('bookings').update({
+                                                     comprobante_url: null,
+                                                     comprobante_nombre: null
+                                                   }).eq('id', bId);
+                                                   if (error) throw error;
+                                                 } catch (err: any) {
+                                                   console.error('Error al actualizar en Supabase:', err);
+                                                 }
+                                               }
+                                               showToast('Comprobante eliminado con éxito.', 'success');
+                                               setSelectedValidationBooking(null);
+                                             }
+                                           );
+                                         }}
+                                         className="text-rose-600 hover:bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100 transition-all flex items-center gap-1 cursor-pointer"
+                                         title="Borrar Comprobante"
+                                       >
+                                         <Trash2 size={11} />
+                                         <span className="text-[9.5px] font-bold">Borrar</span>
+                                       </button>
+                                       <span className="text-[9px] font-black uppercase bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-100">
+                                         {selectedValidationBooking.metodoPago}
+                                       </span>
+                                     </div>
                                    </div>
 
                                    {/* Render PDF vs Image */}
@@ -6367,9 +6554,48 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                          {selectedValidationBooking.comprobanteName || 'comprobante_pago.png'}
                                        </span>
                                      </div>
-                                     <span className="text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded border border-emerald-100">
-                                       {selectedValidationBooking.metodoPago}
-                                     </span>
+                                     <div className="flex items-center gap-1.5">
+                                       <button
+                                         type="button"
+                                         onClick={() => {
+                                           showConfirm(
+                                             'Eliminar Comprobante',
+                                             '¿Desea eliminar el comprobante de pago adjunto de esta reserva de forma permanente para dejarlo limpio? Esto no borrará los datos del pasajero.',
+                                             async () => {
+                                               const bId = selectedValidationBooking.id;
+                                               setBookings(prev => prev.map(b => b.id === bId ? {
+                                                 ...b,
+                                                 comprobanteUrl: undefined,
+                                                 comprobanteName: undefined,
+                                                 comprobanteType: undefined
+                                               } : b));
+                                               
+                                               if (isSupabaseConfigured && supabase) {
+                                                 try {
+                                                   const { error } = await supabase.from('bookings').update({
+                                                     comprobante_url: null,
+                                                     comprobante_nombre: null
+                                                   }).eq('id', bId);
+                                                   if (error) throw error;
+                                                 } catch (err: any) {
+                                                   console.error('Error al actualizar en Supabase:', err);
+                                                 }
+                                               }
+                                               showToast('Comprobante eliminado con éxito.', 'success');
+                                               setSelectedValidationBooking(null);
+                                             }
+                                           );
+                                         }}
+                                         className="text-rose-600 hover:bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100 transition-all flex items-center gap-1 cursor-pointer"
+                                         title="Borrar Comprobante"
+                                       >
+                                         <Trash2 size={11} />
+                                         <span className="text-[9.5px] font-bold">Borrar</span>
+                                       </button>
+                                       <span className="text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded border border-emerald-100">
+                                         {selectedValidationBooking.metodoPago}
+                                       </span>
+                                     </div>
                                    </div>
 
                                    {/* Render PDF vs Image */}
@@ -6907,17 +7133,35 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                 {/* Additional marketing intelligence snippets */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t pt-5">
-                  <div className="p-4 bg-emerald-50 rounded-xl text-xs text-emerald-950">
+                  <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl text-xs text-emerald-950">
                     <h6 className="font-bold">Día de Mayor Movimiento</h6>
-                    <p className="mt-1">Sábados y Domingos representan el <strong>72% de la demanda física</strong> en el muelle de Boca Chica.</p>
+                    {stats.totalReservations > 0 ? (
+                      <p className="mt-1">
+                        El día de mayor actividad es el <strong>{stats.maxDayName}</strong>, representando el <strong>{stats.maxDayPercentage}%</strong> de la demanda ({stats.maxDayCount} reservas) en este período.
+                      </p>
+                    ) : (
+                      <p className="mt-1">No hay suficientes reservas para calcular el día de mayor movimiento todavía.</p>
+                    )}
                   </div>
-                  <div className="p-4 bg-blue-50 rounded-xl text-xs text-blue-950">
+                  <div className="p-4 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-950">
                     <h6 className="font-bold">Tasa de Ocupación Logística</h6>
-                    <p className="mt-1">Ocupación media por lancha: <strong>68% de capacidad máxima</strong>. Se optimizan recursos de gasolina.</p>
+                    {stats.totalReservations > 0 ? (
+                      <p className="mt-1">
+                        Ocupación promedio estimada de <strong>{stats.occupancyRate}%</strong> de la capacidad de las lanchas ({stats.avgPaxPerBooking} personas promedio por viaje).
+                      </p>
+                    ) : (
+                      <p className="mt-1">Registre reservas para calcular la tasa de ocupación promedio por viaje.</p>
+                    )}
                   </div>
-                  <div className="p-4 bg-slate-50 rounded-xl text-xs text-slate-800">
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800">
                     <h6 className="font-bold">Métodos de Recaudación</h6>
-                    <p className="mt-1">Yappy es el método favorito de pago (62%), seguido de Transferencias ACH (28%) y Efectivo (10%).</p>
+                    {stats.totalReservations > 0 ? (
+                      <p className="mt-1">
+                        Yappy es el método favorito de pago (<strong>{stats.yappyPct}%</strong>), seguido por ACH / Transferencia (<strong>{stats.transPct}%</strong>) y Efectivo (<strong>{stats.cashPct}%</strong>).
+                      </p>
+                    ) : (
+                      <p className="mt-1">Sin información de métodos de pago registrados en este período.</p>
+                    )}
                   </div>
                 </div>
               </div>
