@@ -4061,7 +4061,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                       <div className="w-full md:w-80 shrink-0 aspect-[4/3] rounded-xl overflow-hidden shadow-md">
                         <img 
-                          src="/src/assets/images/boca_chica_boat_island_1783313997101" 
+                          src="/src/assetss/image/boca_chica_boat_island_1783313997101.jpg" 
                           alt="Golfo de Chiriquí Boca Chica" 
                           className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
