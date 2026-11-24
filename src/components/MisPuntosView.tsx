@@ -1,0 +1,212 @@
+import React, { useState } from 'react';
+import { Download, FileText, Receipt, RefreshCw, TrendingUp } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import { Booking, Profile, Tour } from '../types';
+import { puntosAaDolares } from '../lib/points';
+
+interface MisPuntosViewProps {
+  profile: Profile | null;
+  movimientos: { id: string; tipo: 'acumulado' | 'canjeado' | 'reverso' | 'ajuste'; descripcion: string; puntos: number; createdAt: string }[];
+  reservas: Booking[];
+  tours: Tour[];
+  onRefresh: () => void;
+  cargando: boolean;
+}
+
+function generarPDFDeReserva(booking: Booking, tours: Tour[]): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const tour = tours.find((t) => t.id === booking.tourId) || {
+    nombre: booking.isCustom ? booking.customTourName || 'Tour' : 'Tour',
+  };
+  doc.setFont('Helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(15, 23, 42);
+  doc.text('TRAVEL BOCA CHICA, S.A.', 14, 20);
+  doc.setFont('Helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Comprobante de Reserva', 14, 26);
+  doc.text(`Número de Reserva: ${booking.id}`, 14, 40);
+  doc.text(`Cliente: ${booking.nombreCliente}`, 14, 45);
+  doc.text(`Teléfono: ${booking.telefonoCliente}`, 14, 50);
+  doc.text(`Correo: ${booking.emailCliente || 'N/A'}`, 14, 55);
+  doc.text(`Tour: ${tour.nombre}`, 14, 60);
+  doc.text(`Fecha del Tour: ${booking.fechaTour} | Hora: ${booking.horaSalida}`, 14, 65);
+  doc.text(`Personas: ${booking.cantidadAdultos} adultos / ${booking.cantidadNinos} niños`, 14, 70);
+  doc.text(`Estado: ${booking.estado}`, 14, 75);
+  if (booking.extrasSeleccionados && booking.extrasSeleccionados.length > 0) {
+    doc.text('Extras:', 14, 80);
+    booking.extrasSeleccionados.forEach((extra, i) => {
+      doc.text(`  - ${extra.nombre} x${extra.cantidad} ($${extra.precioUnitario}): $${extra.subtotal.toFixed(2)}`, 14, 85 + i * 4);
+    });
+  }
+  const y = 95;
+  doc.text('Costo Total:', 14, y);
+  doc.text(`$${booking.costoTotal.toFixed(2)}`, 100, y, { align: 'right' });
+  doc.text('Abono:', 14, y + 5);
+  doc.text(`$${booking.abono.toFixed(2)}`, 100, y + 5, { align: 'right' });
+  doc.text('Saldo Pendiente:', 14, y + 10);
+  doc.text(`$${booking.saldoPendiente.toFixed(2)}`, 100, y + 10, { align: 'right' });
+  if (booking.puntosUsados) {
+    doc.text('Puntos Canjeados (15 = $1.00):', 14, y + 15);
+    doc.text(`${booking.puntosUsados} puntos`, 100, y + 15, { align: 'right' });
+  }
+  doc.text(`Código de Pase de Abordaje: ${booking.id}`, 14, y + 20);
+  doc.save(`Comprobante-${booking.id}.pdf`);
+}
+
+export default function MisPuntosView({
+  profile,
+  movimientos,
+  reservas,
+  tours,
+  onRefresh,
+  cargando,
+}: MisPuntosViewProps) {
+  const [offset, setOffset] = useState(0);
+  const [verTodos, setVerTodos] = useState(false);
+
+  const puntos = profile?.puntosTotales || 0;
+  const porcentajeRetorno = 6.67;
+
+  const formatearFecha = (iso?: string | null) =>
+    iso ? new Date(iso).toLocaleDateString('es-ES', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }) : '—';
+
+  return (
+    <div id="mis-puntos-panel" className="flex flex-col gap-4">
+      {/* Resumen de saldo */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-bold text-slate-900 text-xl">Mis Puntos</h3>
+          <button
+            onClick={onRefresh}
+            disabled={cargando}
+            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg"
+          >
+            <RefreshCw size={16} className={cargando ? 'animate-spin' : ''} />
+          </button>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <span className="text-3xl font-black text-slate-900">{puntos}</span>
+          <span className="text-sm font-bold text-slate-500">Puntos</span>
+        </div>
+        <div className="text-sm text-slate-500 mt-1">
+          Equivalente a <span className="font-bold text-slate-900">${puntosAaDolares(puntos).toFixed(2)} USD</span> de crédito
+        </div>
+        <div className="mt-3 p-3 bg-emerald-50 border border-emerald-100 rounded-lg text-xs text-emerald-800 leading-relaxed">
+          <span className="font-bold block mb-0.5">Regla de fidelización</span>
+          Gana 1 punto por cada $1.00 pagado en tours (al confirmar el pago). Cada{' '}
+          <span className="font-mono">15</span> puntos = <span className="font-mono">$1.00 USD</span> de crédito (~{porcentajeRetorno}% de retorno).
+        </div>
+      </div>
+
+      {/* Historial de movimientos */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm">
+        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2">
+          <TrendingUp size={14} className="text-slate-500" />
+          <h4 className="font-bold text-slate-800 text-sm">Historial de Movimientos</h4>
+        </div>
+        {movimientos.length === 0 ? (
+          <div className="px-5 py-8 text-center text-xs text-slate-500">
+            Sin movimientos de puntos aún. Comienza tu primera reserva y empieza a acumular.
+          </div>
+        ) : (
+          <div className="max-h-[260px] overflow-y-auto">
+            {movimientos.slice(offset, offset + 10).map((m) => (
+              <div
+                key={m.id}
+                className={`flex items-center justify-between px-5 py-3 border-b border-slate-50 ${
+                  m.tipo === 'acumulado' ? 'text-emerald-700' : m.tipo === 'canjeado' ? 'text-amber-700' : 'text-rose-600'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-current shrink-0" />
+                  <span className="text-xs font-bold">{m.descripcion}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={`font-mono text-xs font-bold ${m.tipo === 'acumulado' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                    {m.tipo === 'acumulado' ? '+' : ''}{m.puntos}
+                  </span>
+                  <span className="text-[10px] text-slate-400">{formatearFecha(m.createdAt)}</span>
+                </div>
+              </div>
+            ))}
+            {movimientos.length > offset + 10 && (
+              <div className="p-3 text-center text-[10px] text-slate-400">
+                <button
+                  onClick={() => setOffset((o) => o + 10)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg font-bold cursor-pointer"
+                >
+                  Ver más ({movimientos.length - offset - 10} más)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Mis reservas */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm">
+        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2">
+          <FileText size={14} className="text-slate-500" />
+          <h4 className="font-bold text-slate-800 text-sm">Mis Reservas</h4>
+        </div>
+        <div className="divide-y divide-slate-50">
+          {reservas.slice(0, 5).map((booking) => {
+            const tour = tours.find((t) => t.id === booking.tourId);
+            return (
+              <div key={booking.id} className="flex items-center justify-between px-5 py-3 gap-4">
+                <div className="min-w-0">
+                  <div className="font-mono font-bold text-xs text-slate-800 truncate">
+                    {booking.id} — {tour?.nombre || booking.customTourName || 'Tour'}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    {booking.fechaTour} · {booking.cantidadAdultos} ad / {booking.cantidadNinos} ni
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    booking.estado === 'confirmada'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
+                      : booking.estado === 'pendiente_pago'
+                        ? 'bg-amber-50 text-amber-700 border-amber-100'
+                        : booking.estado === 'cancelada'
+                          ? 'bg-rose-50 text-rose-700 border-rose-100'
+                          : 'bg-slate-50 text-slate-600 border-slate-100'
+                  }`}>
+                    {booking.estado}
+                  </span>
+                  <button
+                    onClick={() => generarPDFDeReserva(booking, tours)}
+                    className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors"
+                    title="Descargar PDF del comprobante"
+                  >
+                    <Download size={14} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {reservas.length === 0 && (
+            <div className="px-5 py-8 text-center text-xs text-slate-500">Sin reservas para mostrar.</div>
+          )}
+        </div>
+      </div>
+      {verTodos && (
+        <button
+          onClick={() => setVerTodos(false)}
+          className="self-center px-4 py-2 text-[10px] font-bold text-sky-600 hover:underline cursor-pointer"
+        >
+          Ocultar
+        </button>
+      )}
+      <div className="flex justify-center gap-2 text-[10px] text-slate-400 font-bold uppercase">
+        <Receipt size={12} /> La regla de canje es exacta: 15 puntos = $1.00 USD de crédito
+      </div>
+    </div>
+  );
+}

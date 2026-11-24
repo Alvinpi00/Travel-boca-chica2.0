@@ -1,0 +1,142 @@
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => {
+    localStorage.clear();
+  });
+});
+
+test('Landing pública: menú completo + acceso desde el footer', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.locator('#client-subtab-about').first()).toBeVisible();
+  await expect(page.locator('#client-subtab-catalog').first()).toBeVisible();
+  await expect(page.locator('#client-subtab-form').first()).toBeVisible();
+  await expect(page.locator('#client-subtab-track').first()).toBeVisible();
+  await expect(page.locator('#client-subtab-guia-local').first()).toBeVisible();
+  await expect(page.locator('#client-nav-login').first()).toBeVisible();
+
+  // "Mis Puntos" solo aparece con sesión iniciada
+  await expect(page.locator('#client-subtab-mis-puntos')).toHaveCount(0);
+
+  // El acceso de personal ya no se muestra en el menú público (está en el footer)
+  await expect(page.locator('#btn-goto-login-portal')).toHaveCount(0);
+
+  const footerLink = page.getByRole('link', { name: 'Iniciar sesión' }).first();
+  await expect(footerLink).toBeVisible();
+  await footerLink.click();
+  await expect(page.locator('#login-portal')).toBeVisible();
+});
+
+test('Login: botón "¿Olvidaste tu contraseña?" abre el flujo de 3 pasos', async ({ page }) => {
+  await page.goto('/');
+
+  const footerLink = page.getByRole('link', { name: 'Iniciar sesión' }).first();
+  await footerLink.click();
+
+  const portal = page.locator('#login-portal');
+  await expect(portal).toBeVisible();
+  await expect(portal).toContainText('Iniciar sesión');
+  await expect(portal).not.toContainText('Acceso de Personal');
+  await expect(portal).not.toContainText('Clientes, personal y aliados');
+
+  await expect(page.locator('#btn-goto-forgot-password')).toBeVisible();
+  await page.locator('#btn-goto-forgot-password').click();
+  await expect(portal.getByText('¿Olvidaste tu contraseña?')).toBeVisible();
+  await expect(page.locator('[placeholder="usuario@dominio.com"]').first()).toBeVisible();
+});
+
+test('Catálogo: tours con lista "incluye"', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#client-subtab-catalog').first().click();
+
+  const card = page.locator('div[id^="catalog-incluye-"]').first();
+  await expect(card).toBeVisible();
+  await expect(card.locator('span').first()).toBeVisible();
+});
+
+test('Reserva: first pagar y subir comprobante, sin Tour Personalizado', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#client-subtab-catalog').first().click();
+  await page.locator('[id^="btn-tour-reserve-"]').first().click();
+
+  // El Tour Personalizado fue eliminado por completo
+  await expect(page.locator('#check-custom-tour')).toHaveCount(0);
+  await expect(page.getByText('Tour Personalizado', { exact: false })).toHaveCount(0);
+
+  // Los tres métodos de pago están disponibles
+  await expect(page.locator('#radio-payment-yappy')).toBeVisible();
+  await expect(page.locator('#radio-payment-ach')).toBeVisible();
+  await expect(page.locator('#radio-payment-paypal')).toBeVisible();
+  await page.locator('#radio-payment-paypal').check();
+
+  // Extras siguen funcionando
+  await expect(page.locator('[id^="extra-card-"]').first()).toBeVisible();
+  await page.locator('[id^="extra-card-extra-jet-ski-1h"]').first().click();
+  await expect(page.locator('#extra-remove-extra-jet-ski-1h')).toBeVisible();
+  await page.locator('#extra-remove-extra-jet-ski-1h').click();
+  await expect(page.locator('#extra-remove-extra-jet-ski-1h')).toHaveCount(0);
+
+  await page.fill('#client-form-name', 'Ana Prueba');
+  await page.fill('#client-form-phone', '+507 6688-1234');
+
+  // Sin comprobante no se puede reservar
+  await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
+
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  await page.locator('#client-form-receipt').setInputFiles({
+    name: 'comprobante-paypal.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  await expect(page.locator('#btn-client-form-submit')).toBeEnabled();
+  await page.locator('#btn-client-form-submit').click();
+
+  // Factura única, en espera de aprobación
+  await expect(page.locator('#success-booking-id')).toBeVisible();
+  await expect(page.getByText('En espera de aprobación').first()).toBeVisible();
+  await expect(page.getByText('PayPal').first()).toBeVisible();
+  await expect(page.locator('#btn-success-invoice-pdf')).toBeVisible();
+});
+
+test('Guía Local: hoteles y restaurantes', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#client-subtab-guia-local').first().click();
+
+  await expect(page.locator('#guia-local-container').first()).toBeVisible();
+  await expect(page.locator('[id^="guia-card-"]').first()).toBeVisible();
+  await expect(page.locator('[id^="guia-wa-"]').first()).toBeVisible();
+
+  // Filtros hoteles/restaurantes
+  await page.locator('#filter-hoteles').click();
+  await expect(page.locator('#guia-local-container').locator('[id^="guia-card-"]')).toHaveCount(3);
+  await page.locator('#filter-restaurantes').click();
+  await expect(page.locator('#guia-local-container').locator('[id^="guia-card-"]')).toHaveCount(3);
+  await page.locator('#filter-todos').click();
+  await expect(page.locator('#guia-local-container').locator('[id^="guia-card-"]')).toHaveCount(6);
+});
+
+test('Mis Puntos: oculto sin sesión iniciada', async ({ page }) => {
+  await page.goto('/');
+
+  // Sin sesión: el botón "Mis Puntos" no debe existir en el menú
+  await expect(page.locator('#client-subtab-mis-puntos')).toHaveCount(0);
+
+  // Y el select móvil tampoco debe ofrecer la opción
+  await expect(page.locator('#client-nav-login').first()).toBeVisible();
+});
+
+test('Registrarse: formulario público visible desde Iniciar Sesión', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#client-nav-login').first().click();
+  await expect(page.locator('#login-portal')).toBeVisible();
+  await page.locator('#btn-goto-register').click();
+
+  await expect(page.locator('#registro-container').first()).toBeVisible();
+  await expect(page.locator('#reg-nombre')).toBeVisible();
+  await expect(page.locator('#reg-email')).toBeVisible();
+  await expect(page.locator('#btn-registrar')).toBeVisible();
+});

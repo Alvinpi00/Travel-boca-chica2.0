@@ -1,0 +1,243 @@
+@import url('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400&family=Roboto+Condensed:wght@400;500;600;700&family=Yellowtail&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Roboto", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Roboto Condensed", "Roboto", ui-sans-serif, system-ui, sans-serif;
+  --font-script: "Yellowtail", cursive;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* ═══════════════════════════════════════════════════════
+     PALETA "GOLFO PROFUNDO" — alineada a go.bocasdeltoro.travel
+     deep #0d3034 · teal #3c8f8b · aqua #a5e5d9
+     ═══════════════════════════════════════════════════════ */
+  --color-sky-50: #f1f9f7;
+  --color-sky-100: #dcefeb;
+  --color-sky-200: #bce0da;
+  --color-sky-300: #a5e5d9;
+  --color-sky-400: #7fd0c4;
+  --color-sky-500: #5bb8ac;
+  --color-sky-600: #3c8f8b;
+  --color-sky-700: #327471;
+  --color-sky-800: #2a5c5a;
+  --color-sky-900: #244c4a;
+  --color-sky-950: #0d3034;
+
+  /* Tinta profunda (verde marino oscuro) para superficies oscuras */
+  --color-ink-900: #0d3034;
+  --color-ink-800: #144247;
+  --color-ink-700: #1e5a5f;
+}
+
+/* ═══════════ BASE ═══════════ */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: #3a4a49;
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(1200px 600px at 92% -10%, rgba(60, 143, 139, 0.10), transparent 62%),
+    radial-gradient(950px 520px at -6% 6%, rgba(165, 229, 217, 0.28), transparent 58%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: #3c8f8b;
+  color: #ffffff;
+}
+
+/* Scrollbar teal */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #7fd0c4, #3c8f8b);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* ═══════════ MICRO-ANIMACIONES ═══════════ */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-spin-slow {
+  animation: spin 8s linear infinite;
+}
+
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.animate-floaty { animation: floaty 5s ease-in-out infinite; }
+
+/* ═══════════ UTILIDADES DE DISEÑO (estilo referencia) ═══════════ */
+
+/* Texto con degradado teal→aqua */
+.tbc-grad-text {
+  background: linear-gradient(95deg, #327471 0%, #3c8f8b 45%, #a5e5d9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Superficie de cristal (glassmorphism) */
+.tbc-glass {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+}
+
+.tbc-glass-dark {
+  background: rgba(13, 48, 52, 0.72);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+/* Botón primario: píldora deep teal, mayúsculas condensed (como la referencia) */
+.tbc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.95em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  background: #0d3034;
+  color: #ffffff;
+  box-shadow: 0 10px 24px -12px rgba(13, 48, 52, 0.55);
+  transition: transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.tbc-btn:hover {
+  background: #144247;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -12px rgba(13, 48, 52, 0.6);
+}
+.tbc-btn:active { transform: translateY(0); }
+
+/* Botón claro: píldora blanca con texto deep (para fondos oscuros) */
+.tbc-btn-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.95em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0d3034;
+  box-shadow: 0 10px 24px -14px rgba(13, 48, 52, 0.5);
+  transition: transform 0.15s ease, background 0.2s ease;
+}
+.tbc-btn-light:hover {
+  background: #f0f7f6;
+  transform: translateY(-1px);
+}
+.tbc-btn-light:active { transform: translateY(0); }
+
+/* Botón oscuro (alias deep) */
+.tbc-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  background: #0d3034;
+  color: #ffffff;
+  box-shadow: 0 10px 24px -12px rgba(13, 48, 52, 0.55);
+  transition: transform 0.15s ease, background 0.2s ease;
+}
+.tbc-btn-dark:hover {
+  transform: translateY(-1px);
+  background: #144247;
+}
+
+/* Tarjeta premium: radio 28px como la referencia */
+.tbc-card {
+  background: #ffffff;
+  border: 1px solid rgba(13, 48, 52, 0.08);
+  border-radius: 28px;
+  box-shadow: 0 18px 40px -20px rgba(13, 48, 52, 0.30);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.tbc-card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 28px 56px -24px rgba(13, 48, 52, 0.38);
+}
+
+/* Pastilla / etiqueta de sección: mayúsculas condensed */
+.tbc-section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: #327471;
+  background: rgba(60, 143, 139, 0.09);
+  border: 1px solid rgba(60, 143, 139, 0.2);
+  border-radius: 999px;
+  padding: 0.4rem 0.95rem;
+}
+
+/* Cinta infinita de marca */
+@keyframes tbc-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.tbc-marquee {
+  animation: tbc-marquee 32s linear infinite;
+  will-change: transform;
+}
+.tbc-marquee:hover { animation-play-state: paused; }
+
+/* Aparición escalonada para secciones editoriales */
+@keyframes tbc-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.tbc-rise { animation: tbc-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.tbc-rise-1 { animation-delay: 0.06s; }
+.tbc-rise-2 { animation-delay: 0.14s; }
+.tbc-rise-3 { animation-delay: 0.22s; }
+
+/* Ocultar barra de scroll en carruseles de enlaces */
+.tbc-no-scrollbar::-webkit-scrollbar { display: none; }
+.tbc-no-scrollbar { scrollbar-width: none; }
+
+/* Marca de agua sutil para superficies oscuras */
+.tbc-noise::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+  pointer-events: none;
+  opacity: 0.5;
+}
