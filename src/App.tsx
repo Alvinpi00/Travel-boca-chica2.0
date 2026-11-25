@@ -120,7 +120,7 @@ export default function App() {
               >
                 <TikTokIcon size={17} />
               </a>
-              {!['administrador', 'operador', 'aliado'].includes(persona) && (
+              {!['administrador', 'operador'].includes(persona) && (
                 <button
                   onClick={goToTours}
                   className="inline-flex items-center gap-1.5 rounded-full bg-sky-300 text-ink-900 hover:bg-white font-display font-semibold uppercase tracking-[0.06em] text-[11px] sm:text-sm px-3.5 sm:px-5 py-2.5 transition-colors cursor-pointer"

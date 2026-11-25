@@ -14,7 +14,6 @@ const ROLES: Record<string, string> = {
   cliente: 'Cliente',
   administrador: 'Administrador',
   operador: 'Operador',
-  aliado: 'Aliado',
 };
 
 export default function MiniProfile({ profile, viajes, onOpenPoints, onLogout }: MiniProfileProps) {

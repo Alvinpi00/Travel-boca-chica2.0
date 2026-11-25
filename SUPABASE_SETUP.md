@@ -1,6 +1,6 @@
 # Conectar la web a Supabase (reservas, comprobantes y disponibilidad)
 
-La aplicación **ya está conectada** a Supabase con la URL y la publishable key que proporcionaste (guardadas en `.env.local`). Sin credenciales funciona con datos locales (`localStorage`), pero con Supabase las reservas y los cupos son reales y compartidos. Para completar todas las funciones (Storage de comprobantes, extras, guía local, aliados y panel de administrador) hay que ejecutar el SQL de abajo una sola vez.
+La aplicación **ya está conectada** a Supabase con la URL y la publishable key que proporcionaste (guardadas en `.env.local`). Sin credenciales funciona con datos locales (`localStorage`), pero con Supabase las reservas y los cupos son reales y compartidos. Para completar todas las funciones vigentes (Storage de comprobantes, extras, puntos y panel de administrador) hay que ejecutar el SQL de abajo una sola vez. Los módulos de guía local y aliados fueron retirados; sus tablas se conservan solo como esquema heredado.
 
 ## 1. Datos que necesito (para dejarlo funcionando)
 
@@ -35,7 +35,7 @@ Ese script:
 - amplía los estados para `pendiente_validacion`;
 - crea el bucket público **`comprobantes`** y sus políticas de subida/lectura;
 - crea policies para que el visitante pueda insertar su reserva y su cliente con la anon key;
-- siembra islas, extras, recomendaciones y aliados.
+- siembra islas y extras (las recomendaciones y aliados quedan como datos heredados no consumidos por la app).
 
 Si tu proyecto ya tenía tablas creadas, el script es **incremental** (`CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`), así que no borra datos.
 
@@ -58,5 +58,5 @@ Los enlaces usan `https://wa.me/50762159610` (número real del negocio). Para **
 - ✅ Factura única en pantalla, PDF, QR y consulta por código + teléfono.
 - ✅ Cupos por tour + fecha + hora; fechas pasadas bloqueadas.
 - ✅ PayPal, Yappy y ACH con datos reales (Banco General / Ahorros / ALEXIS ORLANDO PUPIRO PIMENTEL / 0446963977451 y PayPal pimentelalvin1@gmail.com).
-- ⏳ **Pendiente de ejecutar el SQL de arriba** en el proyecto actual: faltan columnas nuevas en `bookings` (`comprobante_tipo`, `pagos`, `user_id`, etc.), las tablas `islands`, `tour_extras`, `local_recommendations`, `partners`, `profiles`, `loyalty_transactions` y el bucket `comprobantes`. Mientras tanto la app usa datos locales para esas secciones y guarda los comprobantes dentro de la reserva; no se pierde ninguna reserva.
+- ⏳ **Pendiente de ejecutar el SQL de arriba** en el proyecto actual: faltan columnas nuevas en `bookings` (`comprobante_tipo`, `pagos`, `user_id`, etc.), las tablas `islands`, `tour_extras`, `profiles`, `loyalty_transactions` y el bucket `comprobantes` (`partners` y `local_recommendations` son heredadas y ya no se usan). Mientras tanto la app usa datos locales para esas secciones y guarda los comprobantes dentro de la reserva; no se pierde ninguna reserva.
 - ⏳ Para que el **panel de administración** sea accesible hay que crear un usuario en Supabase Auth y darle `rol = 'administrador'` en `public.profiles` (el SQL crea la tabla y el trigger de perfil).

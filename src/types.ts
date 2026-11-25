@@ -1,4 +1,4 @@
-export type UserRole = 'operador' | 'administrador' | 'cliente_invitado' | 'aliado' | 'cliente';
+export type UserRole = 'operador' | 'administrador' | 'cliente_invitado' | 'cliente';
 
 export interface User {
   id: string;
@@ -105,14 +105,13 @@ export interface Booking {
   mensajeRechazo?: string;
   fechaCreacion: string;
   historialCambios?: Array<{ fecha: string; usuario: string; action: string }>;
-  // Nuevas columnas (actual): Extras, Puntos y Aliados
+  // Nuevas columnas (actual): Extras y Puntos
   extrasSeleccionados?: SelectedExtra[];
   islasSeleccionadas?: string[];
   puntosGanados?: number;
   puntosUsados?: number;
   descuentoPuntos?: number;
   puntoRecogida?: string;
-  partnerId?: string;
   comprobanteTipo?: string;
 }
 
@@ -129,8 +128,7 @@ export interface Profile {
   nombre?: string | null;
   telefono?: string | null;
   email: string;
-  rol: 'cliente' | 'aliado' | 'operador' | 'administrador';
-  partnerId?: string | null;
+  rol: 'cliente' | 'operador' | 'administrador';
   activo: boolean;
   puntosTotales: number;
   puntosUsados?: number;
@@ -167,34 +165,7 @@ export interface TourExtra {
   activo: boolean;
 }
 
-export interface LocalRecommendation {
-  id: string;
-  tipo: 'hotel' | 'restaurante';
-  nombre: string;
-  zona: string;
-  distanciaMuelle: string;
-  rangoPrecio: string;
-  descripcion: string;
-  imagen: string;
-  whatsapp: string;
-  mapsUrl: string;
-  activo: boolean;
-}
 
-export interface Partner {
-  id: string;
-  nombre: string;
-  codigoRef?: string | null;
-  tipoIncentivo: 'intercambio' | 'porcentaje' | 'fijo';
-  valorIncentivo: number;
-  contacto?: string | null;
-  activo: boolean;
-}
-
-export interface BusinessPartnerInfo extends Partner {
-  identificador?: string; // identificador público del hotel (codigoRef)
-  contactoHotel?: string;
-}
 
 export interface PaymentInfo {
   metodo: PaymentMethod;

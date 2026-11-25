@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS public.bookings (
 -- 1) TABLAS NUEVAS
 -- --------------------------------------------------------------------------
 
+-- Tabla heredada: el módulo de aliados fue retirado; no es consumida por la aplicación.
 CREATE TABLE IF NOT EXISTS public.partners (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   nombre TEXT NOT NULL,
@@ -114,6 +115,7 @@ CREATE TABLE IF NOT EXISTS public.tour_extras (
   activo BOOLEAN NOT NULL DEFAULT true
 );
 
+-- Tabla heredada: el módulo de guía local fue retirado; no es consumida por la aplicación.
 CREATE TABLE IF NOT EXISTS public.local_recommendations (
   id TEXT PRIMARY KEY,
   tipo TEXT NOT NULL CHECK (tipo IN ('hotel', 'restaurante')),

@@ -1,4 +1,6 @@
 # Auditoría técnica para la actualización del DAS — Travel Boca Chica
+> **Nota de vigencia (25/11/2026):** los módulos de aliados/portal B2B y guía local fueron retirados. Las referencias a `partners`, `local_recommendations`, `B2BPortalView`, `GuiaLocalView` y al rol `aliado` en este documento corresponden al estado auditado originalmente y ya no describen la aplicación vigente.
+
 
 **Tipo de entregable:** auditoría verificable, no documento de arquitectura definitivo.  
 **Fecha:** 25 de noviembre de 2026.  

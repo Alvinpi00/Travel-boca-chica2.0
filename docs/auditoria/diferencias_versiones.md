@@ -1,4 +1,6 @@
 # Comparación: DAS anterior vs. sistema actual
+> **Nota de vigencia (25/11/2026):** los módulos de aliados/portal B2B y guía local fueron retirados. Las referencias a `partners`, `local_recommendations`, `B2BPortalView`, `GuiaLocalView` y al rol `aliado` en este documento corresponden al estado auditado originalmente y ya no describen la aplicación vigente.
+
 
 **Documento anterior analizado:** `docs/Documento de arquitectura de Software Travel Boca Chica (1).pdf` (39 páginas, fecha 6 julio 2026, autores Alvin Pimentel y Ernesto Lezcano; historial v0.1/v0.5/v1.0 entre 24/06 y 08/07/2026).  
 El usuario se refiere a él como `DAS_anterior.pdf`; en el repositorio existe con el nombre indicado arriba.

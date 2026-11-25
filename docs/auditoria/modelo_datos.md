@@ -1,4 +1,7 @@
-# Modelo de datos verificado — Travel Boca Chica
+# Modelo de datos
+
+> **Nota de vigencia (25/11/2026):** los módulos de aliados y guía local fueron retirados. Las tablas `partners` y `local_recommendations`, la columna `partner_id` y el valor de rol `aliado` permanecen en el esquema como elementos heredados, pero ya no son consumidos por la aplicación.
+ verificado — Travel Boca Chica
 
 **Estado:** auditoría, no documento definitivo de arquitectura.  
 **Fuentes:** migraciones en `supabase/*.sql`, tipos en `src/types.ts`, mapeo en `src/components/InteractivePrototype.tsx:390-430`, y consulta en vivo ejecutada en el proyecto Supabase `jjtmlehjfnryxmloqfhp` (`information_schema`, `pg_policies`, `pg_proc`, `pg_trigger`, `storage.buckets`).
@@ -20,7 +23,7 @@ Columnas obtenidas en vivo (`information_schema.columns`). TiposPG abreviados.
 | `telefono` | text | nullable |
 | `email` | text | único según migración; usado para emparejar clientes |
 | `rol` | text | `CHECK rol IN ('cliente','aliado','operador','administrador')` |
-| `partner_id` | uuid | FK a `partners(id)` |
+| `partner_id` | uuid | FK a `partners(id)` (columna heredada; no consumida por la app) |
 | `activo` | boolean | default true |
 | `puntos_totales` | integer | default 0, `CHECK >= 0` |
 | `created_at` | timestamptz | default now() |
@@ -103,10 +106,10 @@ Registros vivos: 7.
 ### 1.7 Otras tablas
 
 - `loyalty_transactions`: `id uuid PK`, `user_id uuid FK`, `booking_id text FK`, `puntos integer`, `tipo text`, `descripcion text`, `created_at timestamptz`. Registros vivos: 0.
-- `partners`: `id uuid PK`, `nombre`, `codigo_ref`, `tipo_incentivo`, `valor_incentivo`, `contacto`, `activo`.
+- `partners`: `id uuid PK`, `nombre`, `codigo_ref`, `tipo_incentivo`, `valor_incentivo`, `contacto`, `activo` (tabla heredada; no consumida por la app).
 - `islands`: `id text PK`, `nombre`, `zona`, `recargo_ruta`, `descripcion`, `activo`.
 - `tour_extras`: `id text PK`, `nombre`, `descripcion`, `precio`, `tipo_cobro`, `nota_operativa`, `activo`.
-- `local_recommendations`: `id text PK`, `tipo`, `nombre`, `zona`, `distancia_muelle`, `rango_precio`, `descripcion`, `imagen`, `whatsapp`, `maps_url`, `activo`.
+- `local_recommendations`: `id text PK`, `tipo`, `nombre`, `zona`, `distancia_muelle`, `rango_precio`, `descripcion`, `imagen`, `whatsapp`, `maps_url`, `activo` (tabla heredada; no consumida por la app).
 
 ---
 
@@ -125,7 +128,7 @@ Diagrama editable: `diagramas/07_entidad_relacion.mmd`.
 - `bookings.estado`: `pendiente_cotizacion | pendiente_pago | pendiente_validacion | confirmada | cancelada` (`schema.sql:193-203`).
 - `bookings.metodo_pago`: `ACH | Yappy | PayPal | Efectivo` (`schema.sql:315-321`).
 - `tours.estado_publicacion`: `borrador | pendiente_aprobacion | publicado | rechazado` (`tour_approval.sql:7-9`).
-- `profiles.rol`: `cliente | aliado | operador | administrador`.
+- `profiles.rol` usado por la app: `cliente | operador | administrador` (el valor `aliado` queda solo en la restricción histórica de la BD).
 - Índices definidos en migraciones: `idx_bookings_user_id`, `idx_bookings_estado`, `idx_loyalty_transactions_user_id`, `idx_tours_estado_publicacion`.
 - No se verificaron vistas SQL en el proyecto; el código no consulta ninguna vista.
 

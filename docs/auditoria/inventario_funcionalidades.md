@@ -26,7 +26,7 @@ La evidencia se expresa como `ruta:línea` aproximada sobre el código actual. N
 | F-13 | Mini perfil con puntos y viajes | Cliente | `MiniProfile.tsx`, `InteractivePrototype.tsx:4510-4530` | Muestra puntos, viajes, crédito, cerrar sesión | 1 | Requiere sesión |
 | F-14 | Mis Puntos: saldo, movimientos, reservas | Cliente | `MisPuntosView.tsx`, `InteractivePrototype.tsx:5118-5130` | SELECT `profiles` y `loyalty_transactions` | 2 | El filtro de reservas depende del estado local; tras recargar puede quedar vacío |
 | F-15 | Canjear puntos en la reserva | Cliente | `InteractivePrototype.tsx:657-686,5750-5790,3193-3270` | Descuento al confirmar, movimientos `canjeado`/`acumulado`, UPDATE `profiles` | 1 | Verificado en código; movimientos vivos = 0 |
-| F-16 | Guía local (hoteles/restaurantes) | Turista | `GuiaLocalView.tsx:4` | Usa `INITIAL_LOCAL_RECOMMENDATIONS` de `mockData.ts`, no SELECT a `local_recommendations` | 2 | Tabla existe y se carga en estado pero no se pasa al componente |
+| F-16 | Guía local (hoteles/restaurantes) | Turista | Componente y pestaña eliminados | Ya no consume `local_recommendations` ni datos mock | 6 | Retirada el 25/11/2026 por decisión del producto |
 | F-17 | Extras del tour (jet ski, snorkel, etc.) | Turista | `ExtrasSelector.tsx`, `tour_extras` | SELECT `tour_extras` con fallback a mock | 1 | `InteractivePrototype.tsx:3748-3773` |
 | F-18 | Enviar factura por correo | Operador | Modal factura `:10309-10332` | Abre `mailto:`; no envío automático real | 3 |PDF sí se genera; correo depende del cliente de correo |
 | F-19 | Enviar factura por WhatsApp | Operador | Modal factura `:10284-10307`, `handleConfirmValidation :3230-3265` | Abre `api.whatsapp.com/send`; no API de WhatsApp | 2 | Mensaje queda redactado para enviar |
@@ -54,7 +54,7 @@ La evidencia se expresa como `ruta:línea` aproximada sobre el código actual. N
 | F-34 | Reportes (hoy/semana/mes/rango) | Admin | `stats :3597-3685`, UI `:8667+` | Agrega `bookings` en estado; fechas calculadas en vivo | 1 | `tests` + código |
 | F-35 | Facturación PDF en admin/operador | Staff | `generateInvoicePDF :2818-3010`, modal `:10284+` | jsPDF bajo demanda | 1 | |
 | F-36 | Visor de comprobantes con URL firmada | Staff | `abrirComprobante :2784-2800` | `createSignedUrl` (bucket privado) | 1 | |
-| F-37 | Portal B2B de aliado | Aliado | `B2BPortalView.tsx`, `handleCrearReservaB2B :3775` | INSERT `bookings` con `pendiente_cotizacion` y `partner_id` | 1 | |
+| F-37 | Portal B2B de aliado | Aliado | Componente y handlers eliminados | Ya no inserta reservas `pendiente_cotizacion` ni usa `partner_id` | 6 | Retirada el 25/11/2026 por decisión del producto |
 | F-38 | Gestión logística: asignación de lancha/capitán | Operador/Admin | Formulario de validación `:3124+` | Actualiza `lancha_id`/`guia_id`; detector de conflictos | 1 | |
 | F-39 | Prevención de doble asignación en BD | — | Migraciones | No hay índice único en vivo para lancha/fecha/guía; alerta es solo de aplicación | 4 | Pendiente confirmación |
 | F-40 | Sincronización Realtime bookings/clients | Staff | `supabase.channel(...) :498-507` | `syncAndSeed()` al cambiar tablas | 1 | |
@@ -67,10 +67,11 @@ La evidencia se expresa como `ruta:línea` aproximada sobre el código actual. N
 
 | Clasificación | IDs principales |
 |---|---|
-| 1 — Implementada y operativa | F-01..F-13, F-15, F-17, F-20..F-28, F-30..F-35, F-37, F-38, F-40 |
-| 2 — Parcial | F-14 (reservas tras recarga), F-16 (Guía Local mock), F-19 (WhatsApp por enlace), F-33 (cola offline solo flota) |
+| 1 — Implementada y operativa | F-01..F-13, F-15, F-17, F-20..F-28, F-30..F-35, F-38, F-40 |
+| 2 — Parcial | F-14 (reservas tras recarga), F-19 (WhatsApp por enlace), F-33 (cola offline solo flota) |
 | 3 — Interfaz sin funcionamiento completo | F-18 (correo por `mailto:`), F-42 (SQL legacy copiable con `DISABLE RLS`) |
 | 4 — No implementada | F-29 (edición/desactivación de usuarios), F-39 (índices DB de doble asignación), F-41 (`SpecsViewer` sin uso en flujo), F-08 de persistencia de historial (ver `modelo_datos.md`) |
 | 5 — Planificada | Ninguna funcionalidad nueva registrada; ver `pendientes_confirmacion.md` |
+| 6 — Retirada | F-16 (Guía Local), F-37 (portal B2B de aliado) |
 
 > F-42 se clasifica como nivel 3 porque la interfaz existe y copia texto al portapapeles, pero no ejecuta SQL ni forma parte del flujo operativo.

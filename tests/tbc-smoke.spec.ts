@@ -12,7 +12,6 @@ test('Landing pública: menú completo + acceso desde el footer', async ({ page 
   await expect(page.locator('#client-subtab-about').first()).toBeVisible();
   await expect(page.locator('#client-subtab-catalog').first()).toBeVisible();
   await expect(page.locator('#client-subtab-track').first()).toBeVisible();
-  await expect(page.locator('#client-subtab-guia-local').first()).toBeVisible();
   await expect(page.locator('#client-nav-login').first()).toBeVisible();
 
   // "Mis Puntos" solo aparece con sesión iniciada
@@ -99,23 +98,6 @@ test('Reserva: first pagar y subir comprobante, sin Tour Personalizado', async (
   await expect(page.getByText('En espera de aprobación').first()).toBeVisible();
   await expect(page.getByText('PayPal').first()).toBeVisible();
   await expect(page.locator('#btn-success-invoice-pdf')).toBeVisible();
-});
-
-test('Guía Local: hoteles y restaurantes', async ({ page }) => {
-  await page.goto('/');
-  await page.locator('#client-subtab-guia-local').first().click();
-
-  await expect(page.locator('#guia-local-container').first()).toBeVisible();
-  await expect(page.locator('[id^="guia-card-"]').first()).toBeVisible();
-  await expect(page.locator('[id^="guia-wa-"]').first()).toBeVisible();
-
-  // Filtros hoteles/restaurantes
-  await page.locator('#filter-hoteles').click();
-  await expect(page.locator('#guia-local-container').locator('[id^="guia-card-"]')).toHaveCount(3);
-  await page.locator('#filter-restaurantes').click();
-  await expect(page.locator('#guia-local-container').locator('[id^="guia-card-"]')).toHaveCount(3);
-  await page.locator('#filter-todos').click();
-  await expect(page.locator('#guia-local-container').locator('[id^="guia-card-"]')).toHaveCount(6);
 });
 
 test('Mis Puntos: oculto sin sesión iniciada', async ({ page }) => {

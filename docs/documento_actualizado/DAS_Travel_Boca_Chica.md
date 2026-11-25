@@ -7,6 +7,8 @@
 **Estado del sistema:** implementación operativa con limitaciones documentadas  
 **Fuente principal de verdad:** código fuente y sistema en vivo; la auditoría técnica y el DAS anterior se usan como insumos de análisis.
 
+**Nota de vigencia (25/11/2026):** por decisión del producto se retiraron los módulos de **Aliados / portal B2B** y **Guía Local**. Ya no existen el rol `aliado`, la pestaña “Guía Local”, el componente `B2BPortalView` ni `GuiaLocalView`. Las referencias a esos módulos en diagramas y secciones de auditoría se conservan solo como evidencia histórica, no como funcionalidad vigente.
+
 ---
 
 ## Tabla de contenido
@@ -67,11 +69,11 @@ El documento distingue tres estados para cada funcionalidad: implementada y oper
 
 Travel Boca Chica digitaliza la captación, validación y seguimiento de reservas de pasadías y tours por el Golfo de Chiriquí. El sistema sustituye el registro manual en WhatsApp, libretas y hojas de cálculo por una plataforma centralizada en la que el turista selecciona un tour, paga el abono, adjunta su comprobante y recibe una factura digital; el operador y el administrador validan el pago, asignan lancha y guía, gestionan clientes y recursos, y consultan reportes.
 
-Respecto al DAS anterior se incorporan tres cambios de negocio relevantes:
+Respecto al DAS anterior se incorporan dos cambios de negocio relevantes:
 
 1. El pago y la carga del comprobante son obligatorios en el mismo formulario de reserva; la reserva nace en estado `pendiente_validacion`.
 2. Se incorpora un esquema de fidelización: 1 punto por dólar pagado y canje de 15 puntos por USD 1.
-3. Existen cuatro roles operativos reales —cliente, operador, administrador y aliado— y un visitante anónimo que puede reservar sin cuenta.
+3. Existen tres roles operativos reales —cliente, operador y administrador— y un visitante anónimo que puede reservar sin cuenta.
 
 La comunicación con el cliente se realiza mediante enlaces de WhatsApp generados en el navegador (`wa.me` / `api.whatsapp.com`) y mediante correos de recuperación enviados por Gmail SMTP. No existe una API de WhatsApp ni un servicio de correo transaccional implementado en la aplicación.
 
@@ -89,7 +91,7 @@ La comunicación con el cliente se realiza mediante enlaces de WhatsApp generado
 | RPC | *Remote Procedure Call*; aquí, función de PostgreSQL expuesta por PostgREST |
 | ACH | *Automated Clearing House*; transferencia bancaria aceptada como método de pago |
 | Yappy | Plataforma panameña de pagos móviles aceptada como método de pago |
-| Back office | Panel interno utilizado por operador, administrador y aliado |
+| Back office | Panel interno utilizado por operador y administrador |
 | Publishable key | Clave pública de Supabase, segura en el navegador cuando RLS está correctamente configurada |
 | Storage | Servicio de almacenamiento de objetos de Supabase; aquí, bucket privado `comprobantes` |
 | Mailto | Enlace que abre el cliente de correo del usuario; no constituye envío automático |
@@ -109,7 +111,6 @@ Las referencias se organizan en `referencias.md`. Se distinguen tres grupos: ref
 | Cliente registrado | Turista con cuenta en Supabase Auth | Conserva las capacidades anteriores y accede a Mi Perfil, Mis Puntos y canje en la reserva |
 | Operador | Empleado que atiende reservas y opera el back office | Registra reservas manuales, valida comprobantes, asigna lancha y guía, gestiona clientes y propone paquetes |
 | Administrador | Responsable de la gestión estratégica | Valida, gestiona agenda y clientes, publica o rechaza paquetes, administra lanchas y guías, consulta reportes y crea accesos de personal |
-| Aliado / hotel | Socio comercial con acceso B2B | Crea reservas para huéspedes y consulta sus propias reservas y incentivos |
 
 El DAS anterior indicaba que el Administrador heredaba todas las capacidades del Operador. En la implementación actual ambos roles tienen paneles propios con subpestañas similares pero no idénticas: el operador puede proponer paquetes, mientras que el administrador puede publicarlos, crear personal y ver reportes. Esta diferencia se documenta como actualización del modelo de roles.
 
@@ -129,10 +130,8 @@ El DAS anterior indicaba que el Administrador heredaba todas las capacidades del
 | Cliente | Catálogo unificado de personas atendidas | `clients` / `Client` |
 | Perfil | Identidad, rol, puntos y estado de cuenta | `profiles` / `Profile` |
 | Movimiento de puntos | Acumulación, canje o reversión | `loyalty_transactions` / `LoyaltyTransaction` |
-| Aliado | Hotel socio con incentivo | `partners` / `Partner` |
 | Extras | Servicios adicionales del tour | `tour_extras` / `TourExtra` |
 | Isla | Destino con recargo de ruta | `islands` / `Island` |
-| Recomendación local | Hotel o restaurante de la guía local | `local_recommendations` / `LocalRecommendation` |
 
 Las entidades Reserva, Tour, Lancha, Capitán/Guía, Comprobante y Factura provienen del DAS anterior y siguen vigentes. El resto se incorpora a partir de la implementación actual.
 
@@ -140,9 +139,8 @@ Las entidades Reserva, Tour, Lancha, Capitán/Guía, Comprobante y Factura provi
 
 El flujo central se mantiene: una reserva incluye un tour, requiere recursos logísticos y se respalda con un comprobante; una vez verificado el pago, se genera la factura que el cliente puede descargar. Sobre ese núcleo se añaden tres relaciones nuevas:
 
-1. El aliado puede originar reservas B2B vinculadas a un `partnerId`.
-2. El pago confirmado produce movimientos de puntos que alteran `profiles.puntos_totales`.
-3. El administrador controla la publicación de paquetes propuestos por el operador.
+1. El pago confirmado produce movimientos de puntos que alteran `profiles.puntos_totales`.
+2. El administrador controla la publicación de paquetes propuestos por el operador.
 
 La figura correspondiente es el diagrama `diagramas/12_modelo_analisis_negocio.mmd`.
 
@@ -160,7 +158,6 @@ La audiencia actual se amplía con dos perfiles derivados del código:
 
 - **Turista que reserva en línea:** prioriza claridad, pago visible y comprobante en un solo formulario; no requiere cuenta.
 - **Cliente registrado:** consulta puntos, viajes y puede aplicar crédito en nuevas reservas.
-- **Aliado:** gestiona reservas de huéspedes desde un portal B2B con incentivos.
 
 ### 2.1.10 Definición de la arquitectura del sistema
 
@@ -235,9 +232,9 @@ A continuación se documentan los escenarios representativos. Se conserva la num
 
 | ID | Nombre | Actor principal | Estado |
 |---|---|---|---|
-| CU-001 | Iniciar sesión | Cliente / staff / aliado | Operativo |
+| CU-001 | Iniciar sesión | Cliente / staff | Operativo |
 | CU-002 | Validar credenciales | Sistema | Operativo |
-| CU-003 | Cerrar sesión | Staff / aliado / cliente | Operativo |
+| CU-003 | Cerrar sesión | Staff / cliente | Operativo |
 | CU-004 | Registrar reserva manual | Operador / administrador | Operativo |
 | CU-005 | Editar reserva | Operador / administrador | Operativo |
 | CU-006 | Cancelar reserva | Operador / administrador | Operativo |
@@ -256,13 +253,12 @@ A continuación se documentan los escenarios representativos. Se conserva la num
 | CU-019 | Generar reportes | Administrador | Operativo |
 | CU-020 | Recuperar contraseña | Usuario | Operativo |
 | CU-021 | Registrarse | Turista | Operativo |
-| CU-022 | Crear reserva B2B | Aliado | Operativo |
 | CU-023 | Canjear puntos | Cliente | Operativo |
 | CU-024 | Publicar o rechazar paquete | Administrador | Operativo |
 
 #### CU-001 — Iniciar sesión
 
-- **Actores:** cliente registrado, operador, administrador, aliado.
+- **Actores:** cliente registrado, operador, administrador.
 - **Tipo:** primario.
 - **Precondición:** existe una cuenta en Supabase Auth y un perfil en `profiles`.
 - **Postcondición:** se establece la sesión y se carga el panel correspondiente al rol.
@@ -284,7 +280,7 @@ A continuación se documentan los escenarios representativos. Se conserva la num
 
 #### CU-003 — Cerrar sesión
 
-- **Actores:** cliente, operador, administrador, aliado.
+- **Actores:** cliente, operador, administrador.
 - **Tipo:** secundario.
 - **Precondición:** sesión activa.
 - **Postcondición:** sesión finalizada y vista pública limpia.
@@ -355,7 +351,7 @@ A continuación se documentan los escenarios representativos. Se conserva la num
 
 - **Actores:** cliente, operador, administrador.
 - **Postcondición:** archivo PDF descargado.
-- **Evidencia:** `generateInvoicePDF :2818`, `MisPuntosView.tsx:16-56`, `B2BPortalView.tsx:17-36`.
+- **Evidencia:** `generateInvoicePDF :2818`, `MisPuntosView.tsx:16-56`.
 
 #### CU-012 — Solicitar reserva
 
@@ -431,11 +427,10 @@ A continuación se documentan los escenarios representativos. Se conserva la num
 - **Postcondición:** usuario en Supabase Auth y perfil `cliente` creado por trigger.
 - **Evidencia:** `RegistroView.tsx:12-95`, `schema.sql:137-154`.
 
-#### CU-022 — Crear reserva B2B
+#### CU-022 — Crear reserva B2B (retirado)
 
-- **Actor:** aliado.
-- **Postcondición:** reserva en `pendiente_cotizacion` vinculada a `partnerId`.
-- **Evidencia:** `B2BPortalView.tsx:78-97`, `handleCrearReservaB2B :3775-3819`.
+- **Estado:** funcionalidad eliminada el 25/11/2026 por decisión del producto.
+- **Evidencia:** ya no existen `B2BPortalView.tsx` ni `handleCrearReservaB2B`.
 
 #### CU-023 — Canjear puntos
 
@@ -497,7 +492,6 @@ Las pantallas se documentan en el Capítulo 5 con capturas reales. La vista lóg
 - Portal público: `InteractivePrototype.tsx:5178-6497`.
 - Panel operador: `:6511-7981`.
 - Panel administrador: `:7982-10140`.
-- Portal aliado: `B2BPortalView.tsx`.
 
 ### 3.2.3 Base de datos
 
@@ -516,7 +510,9 @@ El modelo de datos completo se documenta en `docs/auditoria/modelo_datos.md` y s
 | `guides` | 3 | Capitanes / guías |
 | `bookings` | 7 | Reservas |
 | `loyalty_transactions` | 0 | Movimientos de puntos |
-| `partners`, `islands`, `tour_extras`, `local_recommendations` | catálogos | Soporte de negocio |
+| `islands`, `tour_extras` | catálogos | Soporte de negocio |
+
+Las tablas `partners` y `local_recommendations` siguen existiendo en el esquema como deuda heredada, pero la aplicación ya no las consulta tras el retiro de los módulos de aliados y guía local.
 
 Se verificaron 23 políticas RLS, 6 funciones en `public`, 2 triggers en `public` y el bucket `comprobantes` en modo privado. El campo `fecha_tour` es de tipo texto en la base de datos viva y `clients.id` es `bigint`; ambas características difieren del modelo descrito en el DAS anterior.
 
@@ -525,7 +521,6 @@ Se verificaron 23 políticas RLS, 6 funciones en `public`, 2 triggers en `public
 La vista de procesos describe la ejecución temporal y el manejo de estados:
 
 - La reserva pública pasa de `pendiente_validacion` a `confirmada`, `pendiente_pago` o `cancelada`.
-- La reserva B2B nace en `pendiente_cotizacion`.
 - La cola offline reintenta operaciones sobre lanchas y guías cada 10 segundos y al evento `online`.
 - El programa de sincronización Realtime vuelve a cargar bookings y clients cuando cambian esas tablas.
 - La recuperación de contraseña es un proceso asíncrono que depende del correo externo.
@@ -561,7 +556,6 @@ flowchart TB
 | Reserva pública con comprobante | CU-012, CU-013 | `InteractivePrototype`, `bookingRules`, Storage | `03_secuencia_reserva`, `10_actividad_reserva` | Vercel → Supabase |
 | Aprobación y factura | CU-007, CU-009, CU-011 | Validación, puntos, jsPDF | `09_colaboracion_validacion` | Supabase → wa.me |
 | Recuperación de contraseña | CU-020 | Auth, `profiles` | `04_secuencia_recuperacion`, `11_actividad_recuperacion` | Supabase → Gmail → Vercel |
-| Reserva B2B | CU-022 | `B2BPortalView`, `partners` | INSERT `pendiente_cotizacion` | Supabase |
 
 ---
 
@@ -638,7 +632,7 @@ Las figuras siguientes utilizan capturas reales del sistema. Las capturas histó
 
 ## 6.3 Pruebas y evidencia
 
-El sistema cuenta con 13 pruebas Playwright que cubren landing, login, catálogo, reserva con comprobante, QR, fechas inválidas, formato de comprobante, cupos agotados, ocultación de paquetes no publicados, guía local, puntos sin sesión, registro y búsqueda por teléfono exacto. El resultado registrado fue 13/13 en verde.
+El sistema cuenta con 12 pruebas Playwright que cubren landing, login, catálogo, reserva con comprobante, QR, fechas inválidas, formato de comprobante, cupos agotados, ocultación de paquetes no publicados, puntos sin sesión, registro y búsqueda por teléfono exacto. El resultado registrado fue 12/12 en verde.
 
 ---
 
@@ -652,7 +646,7 @@ El documento no afirma que el sistema esté libre de deuda técnica. Para comple
 4. Persistir el historial de cambios o retirar definitivamente la referencia histórica.
 5. Ampliar la cola offline a reservas y pagos si la operación en el muelle lo requiere.
 6. Eliminar el SQL histórico con `DISABLE ROW LEVEL SECURITY` del panel administrativo.
-7. Hacer que Guía Local consuma `local_recommendations` en lugar de datos mock.
+7. Decidir si se eliminan del esquema las tablas heredadas `partners` y `local_recommendations`, que ya no son consumidas por la aplicación.
 8. Restaurar la sesión del usuario al recargar la página.
 9. Actualizar `SUPABASE_SETUP.md` para reflejar bucket privado y SMTP real.
 10. Asignar responsables reales en el tablero de trabajo.

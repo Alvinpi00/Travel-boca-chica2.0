@@ -26,6 +26,13 @@ Preguntas que la auditoría **no pudo responder con evidencia del repositorio o 
 
 ---
 
+## Decisiones registradas (25/11/2026)
+
+- **P-11, P-18 y P-19 quedan resueltos por decisión del producto:** se retiran por completo los módulos de **Guía Local** y **Aliados / portal B2B**. Ya no se mantiene la pestaña de guía local, el rol `aliado` ni el portal B2B.
+- Las tablas `partners` y `local_recommendations` y la columna `partner_id` se conservan como esquema heredado, sin consumo en la aplicación. Si se decide limpiarlas, se hará en una migración posterior.
+
+---
+
 ## Elementos marcados como “No verificable” en la auditoría
 
 - Transcripción original de la entrevista y material del brainstorming (solo referenciados en el PDF).

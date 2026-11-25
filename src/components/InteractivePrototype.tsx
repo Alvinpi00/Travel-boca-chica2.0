@@ -1,20 +1,18 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Tour, Lancha, Guia, Booking, BookingStatus, Client, Pago, SelectedExtra, Profile, 
-  LoyaltyTransaction, Island, TourExtra, LocalRecommendation, Partner, PaymentMethod, TourPublicationStatus,
+  LoyaltyTransaction, Island, TourExtra, PaymentMethod, TourPublicationStatus,
 } from '../types';
 import { 
   INITIAL_TOURS, INITIAL_LANCHAS, INITIAL_GUIAS, INITIAL_BOOKINGS, MOCK_CLIENTS, PAYMENT_METHODS
 } from '../data/toursData';
 import { 
-  INITIAL_ISLANDS, INITIAL_TOUR_EXTRAS, INITIAL_LOCAL_RECOMMENDATIONS, INITIAL_PARTNERS
+  INITIAL_ISLANDS, INITIAL_TOUR_EXTRAS
 } from '../data/mockData';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ImageCarousel } from './ImageCarousel';
 import { QrReservation } from './QRReservation';
-import GuiaLocalView from './GuiaLocalView';
 import MisPuntosView from './MisPuntosView';
-import B2BPortalView from './B2BPortalView';
 import RegistroView from './RegistroView';
 import MiniProfile from './MiniProfile';
 import ExtrasSelector from './ExtrasSelector';
@@ -30,7 +28,7 @@ import {
   Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
   Database, Copy, X, Server, HelpCircle, Check, WifiOff, ChevronDown, Download,
   PlusCircle, XCircle, Home, Store, Crown, MapPinned, UserCog, Instagram, ArrowRight,
-  EyeOff, Wallet
+  EyeOff
 } from 'lucide-react';
 
 interface InteractivePrototypeProps {
@@ -110,7 +108,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   };
 
   // Current persona in simulation
-  const [persona, setPersona] = useState<'cliente_invitado' | 'aliado' | 'cliente' | 'operador' | 'administrador'>('cliente_invitado');
+  const [persona, setPersona] = useState<'cliente_invitado' | 'cliente' | 'operador' | 'administrador'>('cliente_invitado');
 
   useEffect(() => {
     props.onPersonaChange?.(persona);
@@ -617,19 +615,17 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [bookingReceiptType, setBookingReceiptType] = useState('');
   const [bookingReceiptUploading, setBookingReceiptUploading] = useState(false);
 
-  // --- Sistema de Puntos y Aliados (actual) ---
+  // --- Sistema de Puntos (actual) ---
   const [profile, setProfile] = useState<Profile | null>(null);
   const [equipoPerfiles, setEquipoPerfiles] = useState<Profile[]>([]);
   const [loyaltyTransactions, setLoyaltyTransactions] = useState<LoyaltyTransaction[]>([]);
   const [islands, setIslands] = useState<Island[]>(INITIAL_ISLANDS);
   const [tourExtras, setTourExtras] = useState<TourExtra[]>(INITIAL_TOUR_EXTRAS);
-  const [localRecommendations, setLocalRecommendations] = useState<LocalRecommendation[]>(INITIAL_LOCAL_RECOMMENDATIONS);
-  const [partners, setPartners] = useState<Partner[]>(INITIAL_PARTNERS);
   const [selectedExtras, setSelectedExtras] = useState<SelectedExtra[]>([]);
   const [canjearPuntosActivo, setCanjearPuntosActivo] = useState<boolean>(false);
   const [cargandoDatos, setCargandoDatos] = useState<boolean>(false);
   const [clientSubTab, setClientSubTab] = useState<
-    'about' | 'catalog' | 'booking_form' | 'track' | 'success' | 'guia_local' | 'mis_puntos' | 'register' | 'b2b'
+    'about' | 'catalog' | 'booking_form' | 'track' | 'success' | 'mis_puntos' | 'register'
   >('about');
 
   // Search Reservation
@@ -958,7 +954,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   // Operator Register Payment Modal States
   const [nuevoStaffEmail, setNuevoStaffEmail] = useState('');
   const [nuevoStaffPass, setNuevoStaffPass] = useState('');
-  const [nuevoStaffRol, setNuevoStaffRol] = useState<'operador' | 'administrador' | 'aliado'>('operador');
+  const [nuevoStaffRol, setNuevoStaffRol] = useState<'operador' | 'administrador'>('operador');
   const [nuevoStaffNombre, setNuevoStaffNombre] = useState('');
   const [staffCreado, setStaffCreado] = useState<{ email: string; password: string; rol: string } | null>(null);
   const [creandoStaff, setCreandoStaff] = useState(false);
@@ -3749,182 +3745,31 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   }, [bookings, tours, reportPeriod, reportStartDate, reportEndDate]);
 
 
-  // --- ALIADOS / PUNTOS — FUNCIONES (actual) ---
-  const cargarDatosAliados = async () => {
+  // --- CATÁLOGOS AUXILIARES / PUNTOS — FUNCIONES (actual) ---
+  const cargarCatalogosAuxiliares = async () => {
     setCargandoDatos(true);
     try {
       if (!isSupabaseConfigured || !supabase) return;
       if (localStorage.getItem('tbc_optional_tables_missing') === '1') return;
-      const { data: partnersDb, error: partnersErr } = await supabase.from('partners').select('*').order('nombre', { ascending: true });
-      if (partnersErr) throw partnersErr;
-      if (partnersDb && partnersDb.length > 0) setPartners(partnersDb as Partner[]);
       const { data: islandsDb, error: islandsErr } = await supabase.from('islands').select('*');
       if (islandsErr) throw islandsErr;
       if (islandsDb && islandsDb.length > 0) setIslands(islandsDb as Island[]);
       const { data: extrasDb, error: extrasErr } = await supabase.from('tour_extras').select('*');
       if (extrasErr) throw extrasErr;
       if (extrasDb && extrasDb.length > 0) setTourExtras(extrasDb as TourExtra[]);
-      const { data: recsDb, error: recsErr } = await supabase.from('local_recommendations').select('*');
-      if (recsErr) throw recsErr;
-      if (recsDb) setLocalRecommendations(recsDb as LocalRecommendation[]);
     } catch (e: any) {
       if (e?.code === 'PGRST205' || String(e?.message || '').includes('Could not find the table')) {
         localStorage.setItem('tbc_optional_tables_missing', '1');
       }
-      console.warn('Sin datos de Aliados en Supabase', e);
+      console.warn('Sin datos de catálogos auxiliares en Supabase', e);
     } finally {
       setCargandoDatos(false);
     }
   };
 
-  const handleCrearReservaB2B = async (res: Partial<Booking>) => {
-    const tourSel = tours.find(t => t.id === res.tourId);
-    const adultos = Number(res.cantidadAdultos) || 0;
-    const ninos = Number(res.cantidadNinos) || 0;
-    const total = (adultos * (tourSel?.precioAdulto || 0)) + (ninos * (tourSel?.precioNino || 0));
-    const nuevoId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
-    const b2b: Booking = {
-      id: nuevoId,
-      nombreCliente: res.nombreCliente || 'Huésped (B2B)',
-      telefonoCliente: res.telefonoCliente || '',
-      tourId: res.tourId || '',
-      fechaTour: res.fechaTour || '',
-      horaSalida: res.horaSalida || '',
-      cantidadAdultos: adultos,
-      cantidadNinos: ninos,
-      costoTotal: total,
-      abono: 0,
-      saldoPendiente: total,
-      estado: 'pendiente_cotizacion',
-      metodoPago: 'Efectivo',
-      partnerId: profile?.partnerId,
-      puntoRecogida: res.puntoRecogida || 'Muelle de Boca Chica',
-      fechaCreacion: new Date().toISOString(),
-      notasEspeciales: res.notasEspeciales || undefined,
-    };
-    setBookings((prev) => [b2b, ...prev]);
-    if (isSupabaseConfigured && supabase) {
-      try {
-        await supabase.from('bookings').insert({
-          id: b2b.id,
-          nombre_cliente: b2b.nombreCliente,
-          telefono_cliente: b2b.telefonoCliente,
-          tour_id: b2b.tourId || null,
-          fecha_tour: b2b.fechaTour,
-          hora_salida: b2b.horaSalida,
-          cantidad_adultos: b2b.cantidadAdultos,
-          cantidad_ninos: b2b.cantidadNinos,
-          costo_total: b2b.costoTotal,
-          abono: 0,
-          saldo_pendiente: b2b.saldoPendiente,
-          estado: 'pendiente_cotizacion',
-          metodo_pago: 'Efectivo',
-          partner_id: b2b.partnerId || null,
-          punto_recogida: b2b.puntoRecogida || null,
-        } as any);
-      } catch (e) {
-        console.warn('Error insertando reserva B2B en Supabase', e);
-      }
-    }
-    showToast(`Reserva del Hotel ${profile?.nombre || 'Aliado'} creada (${nuevoId}). Pendiente de cotización por el operador.`, 'success');
-  };
-
-  // El operador aprueba la cotización y habilita el pago por parte del aliado
-  const handleAprobarCotizacion = async (bookingId: string) => {
-    if (!['administrador', 'operador'].includes(persona)) {
-      showToast('Solo el equipo operativo puede aprobar cotizaciones.', 'error');
-      return;
-    }
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
-        .from('bookings')
-        .update({ estado: 'pendiente_pago' })
-        .eq('id', bookingId);
-      if (error) {
-        showToast('No se pudo actualizar la cotización en Supabase.', 'error');
-        return;
-      }
-    }
-    setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, estado: 'pendiente_pago' } : b));
-    showToast(`Cotización ${bookingId} aprobada. El aliado ya puede subir su comprobante.`, 'success');
-  };
-
-  // Pago parcial o total de una reserva de aliado
-  const handlePagarReservaAliado = async (bookingId: string, monto: number, archivo?: File) => {
-    const booking = bookings.find(b => b.id === bookingId);
-    if (!booking || !profile) return;
-    if (monto <= 0 || !archivo) {
-      showToast('Indica un monto y selecciona el comprobante.', 'error');
-      return;
-    }
-    const validacion = validarComprobante(archivo);
-    if (!validacion.ok) {
-      showToast(validacion.mensaje || 'Comprobante no válido.', 'error');
-      return;
-    }
-
-    let url = '';
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const path = `aliado-${Date.now()}-${archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-        const { error } = await supabase.storage.from('comprobantes').upload(path, archivo, { upsert: true, contentType: archivo.type || undefined });
-        if (error) throw error;
-        url = supabase.storage.from('comprobantes').getPublicUrl(path).data.publicUrl;
-      } catch (err) {
-        console.warn('Storage no disponible; se guarda el comprobante en la reserva:', err);
-      }
-    }
-    if (!url) {
-      url = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
-        reader.readAsDataURL(archivo);
-      });
-    }
-
-    const abono = Math.min(booking.costoTotal, (booking.abono || 0) + monto);
-    const saldo = Math.max(0, booking.costoTotal - abono);
-    const estado: BookingStatus = 'pendiente_validacion';
-    const pago: Pago = {
-      id: 'pago-' + Math.floor(1000 + Math.random() * 9000),
-      fecha: new Date().toISOString(),
-      monto,
-      metodo: 'Efectivo',
-      comprobanteUrl: url,
-      comprobanteName: archivo.name,
-      comprobanteType: archivo.type || 'application/octet-stream',
-      estado: 'pendiente',
-      comentarios: `Abono registrado por aliado ${profile.nombre || profile.email}. Saldo posterior: $${saldo.toFixed(2)}`,
-    };
-    const pagos = [...(booking.pagos || []), pago];
-
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from('bookings').update({
-        abono,
-        saldo_pendiente: saldo,
-        estado,
-        pagos: JSON.stringify(pagos),
-        comprobante_url: url,
-        comprobante_nombre: archivo.name,
-      }).eq('id', bookingId);
-      if (error) {
-        showToast('No se pudo guardar el pago en Supabase.', 'error');
-        return;
-      }
-    }
-
-    setBookings(prev => prev.map(b => b.id === bookingId
-      ? { ...b, abono, saldoPendiente: saldo, estado, pagos, comprobanteUrl: url, comprobanteName: archivo.name }
-      : b
-    ));
-    showToast(`Abono de $${monto.toFixed(2)} registrado. Saldo pendiente: $${saldo.toFixed(2)}.`, 'success');
-  };
-
-
   // Carga una vez de las tablas nuevas de Supabase (actual)
   useEffect(() => {
-    cargarDatosAliados();
+    cargarCatalogosAuxiliares();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -3970,10 +3815,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     });
   }, [forgotPasswordStep, showForgotPassword]);
 
-  // Perfiles de clientes para que administrador/operador/aliado vean sus puntos
+  // Perfiles de clientes para que administrador/operador vean sus puntos
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
-    if (!['administrador', 'operador', 'aliado'].includes(persona)) {
+    if (!['administrador', 'operador'].includes(persona)) {
       setEquipoPerfiles([]);
       return;
     }
@@ -4583,15 +4428,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     }`}
                     id="client-subtab-track"
                   >Consultar Reserva</button>
-                  <button
-                    onClick={() => { setClientSubTab('guia_local'); closeLoginPortal(); }}
-                    className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
-                      clientSubTab === 'guia_local' && !showLoginPortal
-                        ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-sky-300'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                    id="client-subtab-guia-local"
-                  >Guía Local</button>
                   {!profile && (
                     <button
                       onClick={openLoginPortal}
@@ -4617,7 +4453,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     { label: 'Inicio', action: () => { setClientSubTab('about'); closeLoginPortal(); }, active: clientSubTab === 'about' && !showLoginPortal },
                     { label: 'Tours', action: () => { setClientSubTab('catalog'); closeLoginPortal(); }, active: clientSubTab === 'catalog' && !showLoginPortal },
                     { label: 'Consultar Reserva', action: () => { setClientSubTab('track'); closeLoginPortal(); }, active: clientSubTab === 'track' && !showLoginPortal },
-                    { label: 'Guía Local', action: () => { setClientSubTab('guia_local'); closeLoginPortal(); }, active: clientSubTab === 'guia_local' && !showLoginPortal },
                     { label: !profile ? 'Iniciar Sesión' : 'Mi Perfil', action: profile ? () => setClientSubTab('mis_puntos') : openLoginPortal, active: showLoginPortal || (!!profile && clientSubTab === 'mis_puntos') },
                     ...(profile ? [{ label: 'Mis Puntos', action: () => { setClientSubTab('mis_puntos'); closeLoginPortal(); }, active: clientSubTab === 'mis_puntos' && !showLoginPortal }] : []),
                   ].map((item) => (
@@ -5061,7 +4896,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               telefono: (perfil as any).telefono ?? null,
                               email: perfil.email,
                               rol: rol,
-                              partnerId: (perfil as any).partner_id ?? null,
                               activo: (perfil as any).activo ?? true,
                               puntosTotales: (perfil as any).puntos_totales ?? 0,
                               debeCambiarContrasena: (perfil as any).debe_cambiar_contrasena === true,
@@ -5106,8 +4940,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                             if (rol === 'cliente') {
                               setClientSubTab('mis_puntos');
-                            } else if (rol === 'aliado') {
-                              setClientSubTab('b2b');
                             } else {
                               setAdminSubTab('dashboard');
                               setOperatorSubTab('dashboard');
@@ -5207,7 +5039,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
               <>
                 {/* View switcher */}
             {/* Nuevas VISTAS PÚBLICAS (actual) */}
-            {clientSubTab === 'guia_local' && <GuiaLocalView />}
             {clientSubTab === 'register' && (
               <RegistroView
                 onToast={showToast}
@@ -5245,7 +5076,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         telefono: p.telefono ?? null,
                         email: p.email,
                         rol: p.rol,
-                        partnerId: p.partner_id ?? null,
                         activo: p.activo ?? true,
                         puntosTotales: p.puntos_totales ?? 0,
                           debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
@@ -5363,9 +5193,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <span key={tag} className="text-[10px] font-display font-semibold uppercase tracking-[0.1em] text-sky-700 bg-sky-50 border border-sky-100 rounded-full px-3 py-1.5">{tag}</span>
                           ))}
                         </div>
-                        <button onClick={() => setClientSubTab('guia_local')} className="mt-7 inline-flex items-center gap-2 text-xs font-display font-semibold uppercase tracking-[0.12em] text-ink-900 hover:text-sky-700 cursor-pointer">
-                          Conoce la guía local <ArrowRight size={15} />
-                        </button>
                       </div>
                     </section>
 
@@ -5487,30 +5314,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             </div>
                           </div>
                         ))}
-                      </div>
-                    </section>
-
-                    {/* ══════════ GUÍA LOCAL TEASER ══════════ */}
-                    <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 pb-16 sm:pb-20 w-full">
-                      <div className="grid lg:grid-cols-2 rounded-[32px] overflow-hidden bg-white border border-slate-100 shadow-[0_30px_70px_-40px_rgba(13,48,52,0.45)]">
-                        <div className="relative min-h-[300px] lg:min-h-[360px]">
-                          <img loading="lazy" src="/ig/ig4.jpg" alt="Alojamiento en Boca Chica" className="absolute inset-0 w-full h-full object-cover" referrerPolicy="no-referrer" />
-                          <span className="absolute top-5 left-5 inline-flex items-center gap-2 text-[10px] font-display font-semibold uppercase tracking-[0.16em] text-white bg-white/15 border border-white/25 rounded-full px-3.5 py-1.5 backdrop-blur-md">
-                            Guía local
-                          </span>
-                        </div>
-                        <div className="p-8 sm:p-12 flex flex-col justify-center">
-                          <h3 className="font-script text-sky-600 text-3xl leading-none">Come, duerme, explora</h3>
-                          <h4 className="font-display font-bold uppercase text-ink-900 text-2xl sm:text-3xl leading-[0.95] mt-2">
-                            Como un local en Boca Chica
-                          </h4>
-                          <p className="text-sm text-slate-500 leading-relaxed mt-4">
-                            Hoteles y restaurantes recomendados a minutos del muelle, con contacto directo por WhatsApp y ubicación en Google Maps.
-                          </p>
-                          <button onClick={() => setClientSubTab('guia_local')} className="tbc-btn self-start mt-6 px-6 py-3 text-xs cursor-pointer">
-                            Ver la guía local <ArrowRight size={15} />
-                          </button>
-                        </div>
                       </div>
                     </section>
 
@@ -6598,20 +6401,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* ========================================================================= */}
         {/* B. OPERADOR VIEW */}
         {/* ========================================================================= */}
-        {persona === 'aliado' && (
-          <B2BPortalView
-            profile={profile}
-            partners={partners}
-            misReservas={bookings.filter((b) =>
-              Boolean(profile?.partnerId) ? b.partnerId === profile!.partnerId : false
-            )}
-            tours={tours}
-            onCrearReserva={handleCrearReservaB2B}
-            onRegistrarPago={handlePagarReservaAliado}
-            onRefresh={cargarDatosAliados}
-            cargando={cargandoDatos}
-          />
-        )}
         {persona === 'operador' && (
           <div className="flex flex-col gap-6" id="operator-view-container">
             {/* Header / Sub-navigation */}
@@ -7727,27 +7516,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     Módulo de Auditoría y Validación de Transferencias (Operador)
                   </h4>
 
-                  {bookings.some(b => b.estado === 'pendiente_cotizacion') && (
-                    <div className="mb-5 border border-amber-200 bg-amber-50/60 rounded-xl p-3 flex flex-col gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wide text-amber-900">Cotizaciones de aliados pendientes</span>
-                      {bookings.filter(b => b.estado === 'pendiente_cotizacion').map(b => (
-                        <div key={b.id} className="bg-white border border-amber-100 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-mono font-bold text-xs text-slate-800">{b.id} · {b.nombreCliente}</div>
-                            <div className="text-[10px] text-slate-500">{b.fechaTour} · ${b.costoTotal.toFixed(2)} · {partners.find(p => p.id === b.partnerId)?.nombre || 'Aliado'}</div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleAprobarCotizacion(b.id)}
-                            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold cursor-pointer"
-                          >
-                            Aprobar cotización
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  
                   {bookings.filter(b => b.estado === 'pendiente_validacion').length === 0 ? (
                     <div className="text-center py-12 text-slate-400 text-sm">
                       <FileCheck className="mx-auto text-slate-300 mb-2" size={32} />
@@ -8250,28 +8018,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Total Reservas Activas</span>
                     <span className="text-2xl font-black text-slate-900 block mt-1">{stats.totalReservations}</span>
                   </div>
-                </div>
-
-                {/* Deuda consolidada de aliados */}
-                <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                      <Wallet size={15} className="text-indigo-600" /> Cuentas por cobrar de aliados
-                    </h4>
-                    <span className="font-mono text-xs font-bold text-indigo-700">
-                      ${bookings.filter(b => b.partnerId && b.estado !== 'cancelada').reduce((s, b) => s + (b.saldoPendiente || 0), 0).toFixed(2)}
-                    </span>
-                  </div>
-                  {partners.map(p => {
-                    const reservasAliado = bookings.filter(b => b.partnerId === p.id && b.estado !== 'cancelada');
-                    const deuda = reservasAliado.reduce((s, b) => s + (b.saldoPendiente || 0), 0);
-                    return (
-                      <div key={p.id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2 text-xs">
-                        <span className="font-semibold text-slate-700 truncate">{p.nombre}</span>
-                        <span className="font-mono font-bold text-slate-900">${deuda.toFixed(2)} <span className="text-[10px] font-sans font-normal text-slate-400">({reservasAliado.length} reservas)</span></span>
-                      </div>
-                    );
-                  })}
                 </div>
 
                 {/* Dashboard logs queue */}
@@ -9081,7 +8827,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     >
                       <option value="operador">Operador</option>
                       <option value="administrador">Administrador</option>
-                      <option value="aliado">Aliado</option>
                     </select>
                     <input
                       type="text"
