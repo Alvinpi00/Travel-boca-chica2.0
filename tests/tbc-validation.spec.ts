@@ -44,6 +44,22 @@ test('impide reservar cuando no hay cupos suficientes', async ({ page }) => {
   await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
 });
 
+test('el catálogo oculta paquetes que no están publicados', async ({ page }) => {
+  await page.addInitScript(() => {
+    const publico = {
+      id: 'tour-publico', nombre: 'Tour Público QA', descripcion: 'Visible', duracion: '1 día',
+      precioAdulto: 25, precioNino: 10, capacidadMax: 10, imagen: '/ig/ig9.jpg',
+      estadoPublicacion: 'publicado',
+    };
+    const pendiente = { ...publico, id: 'tour-pendiente', nombre: 'Tour Pendiente QA', estadoPublicacion: 'pendiente_aprobacion' };
+    localStorage.setItem('tbc_tours_prod', JSON.stringify([publico, pendiente]));
+  });
+  await page.goto('/');
+  await page.locator('#client-subtab-catalog').first().click();
+  await expect(page.getByText('Tour Público QA').first()).toBeVisible();
+  await expect(page.getByText('Tour Pendiente QA')).toHaveCount(0);
+});
+
 test('la consulta exige código y teléfono exactos', async ({ page }) => {
   await irAlFormulario(page);
   await page.fill('#client-form-name', 'Ana Consulta');

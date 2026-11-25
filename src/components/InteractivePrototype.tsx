@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Tour, Lancha, Guia, Booking, BookingStatus, Client, Pago, SelectedExtra, Profile, 
-  LoyaltyTransaction, Island, TourExtra, LocalRecommendation, Partner, PaymentMethod,
+  LoyaltyTransaction, Island, TourExtra, LocalRecommendation, Partner, PaymentMethod, TourPublicationStatus,
 } from '../types';
 import { 
   INITIAL_TOURS, INITIAL_LANCHAS, INITIAL_GUIAS, INITIAL_BOOKINGS, MOCK_CLIENTS, PAYMENT_METHODS
@@ -144,7 +144,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
 
   // Sub-tabs for each view
-  const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients'>('dashboard');
+  const [operatorSubTab, setOperatorSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'tours'>('dashboard');
   const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'validation' | 'bookings' | 'new_manual' | 'clients' | 'resources' | 'reports'>('dashboard');
   const [agendaSubTab, setAgendaSubTab] = useState<'tabla' | 'comprobantes'>('tabla');
 
@@ -371,7 +371,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
             imagen: t.imagen || '',
             imagenes: t.imagenes || (t.imagen ? [t.imagen] : []),
             incluye: (t as any).incluye || [],
-            activo: (t as any).activo !== false
+            activo: (t as any).activo !== false,
+            estadoPublicacion: (t as any).estado_publicacion || 'publicado',
+            motivoRechazo: (t as any).motivo_rechazo || undefined
           }));
           setTours(mappedTours);
         }
@@ -610,6 +612,12 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
   }, [bookings, trackedBooking?.id]);
+
+  // catálogo visible al público: solo paquetes publicados por el administrador
+  const toursPublicos = useMemo(
+    () => tours.filter(t => (t.estadoPublicacion || 'publicado') === 'publicado' && t.activo !== false),
+    [tours]
+  );
 
   // Selected tour details for form
   const selectedTour = useMemo(() => {
@@ -2279,7 +2287,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
               imagen: mainImageUrl,
               imagenes: finalImages,
               duracion: newTourDuration,
-              capacidad_maxima: 12
+              capacidad_maxima: 12,
+              estado_publicacion: persona === 'operador' ? 'pendiente_aprobacion' : 'publicado',
+              propuesto_por: profile?.id || null
             })
             .eq('id', editingTourId);
           if (error) throw error;
@@ -2299,13 +2309,19 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
             descripcion: newTourDesc || 'Disfrute de un hermoso recorrido por las aguas cristalinas de Boca Chica.',
             imagen: mainImageUrl,
             imagenes: finalImages,
-            duracion: newTourDuration || 'Todo el día'
+            duracion: newTourDuration || 'Todo el día',
+            estadoPublicacion: persona === 'operador' ? 'pendiente_aprobacion' : 'publicado'
           };
         }
         return t;
       }));
 
-      showToast(`Paquete "${newTourName}" actualizado con éxito.`, 'success');
+      showToast(
+        persona === 'operador'
+          ? `Cambios en "${newTourName}" enviados a aprobación del administrador.`
+          : `Paquete "${newTourName}" actualizado con éxito.`,
+        'success'
+      );
       setEditingTourId(null);
     } else {
       // CREATE MODE
@@ -2323,7 +2339,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
               imagen: mainImageUrl,
               imagenes: finalImages,
               duracion: newTourDuration,
-              capacidad_maxima: 12
+              capacidad_maxima: 12,
+              estado_publicacion: persona === 'operador' ? 'pendiente_aprobacion' : 'publicado',
+              propuesto_por: profile?.id || null
             });
           if (error) throw error;
         } catch (err: any) {
@@ -2341,10 +2359,16 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         imagen: mainImageUrl,
         imagenes: finalImages,
         duracion: newTourDuration || 'Todo el día',
-        capacidadMax: 12
+        capacidadMax: 12,
+        estadoPublicacion: persona === 'operador' ? 'pendiente_aprobacion' : 'publicado'
       };
       setTours(prev => [...prev, newT]);
-      showToast(`Nuevo paquete "${newTourName}" creado con éxito.`, 'success');
+      showToast(
+        persona === 'operador'
+          ? `Paquete "${newTourName}" enviado al administrador para aprobación.`
+          : `Nuevo paquete "${newTourName}" publicado.`,
+        'success'
+      );
     }
 
     // Clear form
@@ -2389,6 +2413,48 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           setNewTourDuration('Todo el día');
         }
       }
+    );
+  };
+
+  // Aprobación de paquetes propuestos por el operador
+  const handleReviewTour = async (tourId: string, aprobar: boolean) => {
+    if (persona !== 'administrador') {
+      showToast('Solo el administrador puede aprobar paquetes.', 'error');
+      return;
+    }
+    const tour = tours.find(t => t.id === tourId);
+    const motivo = aprobar ? '' : (window.prompt('Motivo del rechazo (se enviará al operador):', 'Ajuste precios, imágenes o descripción.') || '').trim();
+    if (!aprobar && !motivo) return;
+
+    const estadoPublicacion: TourPublicationStatus = aprobar ? 'publicado' : 'rechazado';
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase
+          .from('tours')
+          .update({
+            estado_publicacion: estadoPublicacion,
+            motivo_rechazo: aprobar ? null : motivo,
+            revisado_por: profile?.id || null,
+            revisado_at: new Date().toISOString()
+          })
+          .eq('id', tourId);
+        if (error) throw error;
+      } catch (err: any) {
+        console.error('Error revisando tour:', err);
+        showToast(`No se pudo guardar en Supabase: ${err?.message || 'error'}`, 'error');
+        return;
+      }
+    }
+
+    setTours(prev => prev.map(t => t.id === tourId
+      ? { ...t, estadoPublicacion, motivoRechazo: aprobar ? undefined : motivo }
+      : t
+    ));
+    showToast(
+      aprobar
+        ? `Paquete "${tour?.nombre || tourId}" publicado y visible para los clientes.`
+        : `Paquete rechazado. El operador fue notificado con el motivo.`,
+      'success'
     );
   };
 
@@ -3654,6 +3720,213 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   }, []);
 
 
+  const renderTourEditor = () => (
+                  <div className={`border p-4 rounded-xl flex flex-col gap-3 transition-colors ${editingTourId ? 'bg-amber-50/50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
+                    <div className="flex items-center gap-1.5 pb-2 border-b">
+                      <Package className={editingTourId ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'} size={16} />
+                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">
+                        {editingTourId ? 'Editar Paquete Turístico' : 'Añadir Nuevo Paquete Turístico'}
+                      </h5>
+                    </div>
+                    <form onSubmit={handleCreateTour} className="flex flex-col gap-2.5">
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Nombre del Tour (Ej. Tour de Avistamiento)"
+                          value={newTourName}
+                          onChange={(e) => setNewTourName(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-medium"
+                          id="admin-new-tour-name-input"
+                          required
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Precio Adulto ($)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={newTourAdultPrice}
+                            onChange={(e) => setNewTourAdultPrice(parseFloat(e.target.value) || 0)}
+                            className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
+                            id="admin-new-tour-adult-price"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Precio Niño ($)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={newTourKidPrice}
+                            onChange={(e) => setNewTourKidPrice(parseFloat(e.target.value) || 0)}
+                            className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
+                            id="admin-new-tour-kid-price"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Descripción breve..."
+                          value={newTourDesc}
+                          onChange={(e) => setNewTourDesc(e.target.value)}
+                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                          id="admin-new-tour-desc"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Duración del Tour</label>
+                          <input
+                            type="text"
+                            placeholder="Ej. 4 Horas, Todo el día"
+                            value={newTourDuration}
+                            onChange={(e) => setNewTourDuration(e.target.value)}
+                            className="w-full bg-white border p-2 rounded text-xs text-slate-800"
+                            id="admin-new-tour-duration"
+                          />
+                        </div>
+
+                        {/* Drag and Drop Uploader */}
+                        <div className="flex flex-col gap-2 bg-white border border-slate-200 p-3 rounded-xl shadow-sm">
+                          <div className="flex justify-between items-center">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">Imágenes del Tour (Máx 4)</label>
+                            <span className="text-[10px] font-extrabold text-sky-600 font-mono bg-sky-50 px-1.5 py-0.5 rounded border border-sky-100">{newTourImages.length} / 4</span>
+                          </div>
+
+                          <div 
+                            onDragOver={(e) => { e.preventDefault(); }}
+                            onDrop={async (e) => {
+                              e.preventDefault();
+                              const files = Array.from(e.dataTransfer.files) as File[];
+                              await handleImageFiles(files);
+                            }}
+                            className="border border-dashed border-slate-200 hover:border-sky-400 bg-slate-50 hover:bg-slate-50/50 p-4 rounded-lg flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-all duration-200 group"
+                            onClick={() => document.getElementById('tour-file-uploader')?.click()}
+                          >
+                            <Upload size={18} className="text-slate-400 group-hover:text-sky-500 group-hover:scale-115 transition-transform duration-200" />
+                            <span className="text-xs font-semibold text-slate-600">Suelte hasta 4 imágenes aquí o haga clic</span>
+                            <span className="text-[9px] text-slate-400 font-medium">Formatos soportados: JPG, PNG, WEBP (Compresión Automática)</span>
+                            <input 
+                              type="file" 
+                              id="tour-file-uploader" 
+                              multiple 
+                              accept="image/*" 
+                              className="hidden" 
+                              onChange={async (e) => {
+                                const files = e.target.files ? (Array.from(e.target.files) as File[]) : [];
+                                await handleImageFiles(files);
+                              }}
+                            />
+                          </div>
+
+                          {/* Fallback Paste URL input */}
+                          <div className="flex flex-col gap-1 mt-1">
+                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">O agregue una URL externa</span>
+                            <div className="flex gap-1">
+                              <input
+                                type="text"
+                                placeholder="Pegar URL de Imagen (Opcional)"
+                                value={newTourImg}
+                                onChange={(e) => setNewTourImg(e.target.value)}
+                                className="flex-1 bg-slate-50 border p-1.5 rounded text-[11px] text-slate-800 focus:bg-white"
+                                id="admin-new-tour-image"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (newTourImg.trim()) {
+                                    if (newTourImages.length >= 4) {
+                                      showToast('Solo se permiten hasta 4 imágenes por tour.', 'error');
+                                      return;
+                                    }
+                                    setNewTourImages(prev => [...prev, newTourImg.trim()]);
+                                    setNewTourImg('');
+                                    showToast('Imagen por URL agregada al carrusel.', 'success');
+                                  } else {
+                                    showToast('Pegue una URL de imagen válida primero.', 'warning');
+                                  }
+                                }}
+                                className="px-3 bg-slate-900 text-white rounded text-xs hover:bg-slate-850 font-bold transition-colors cursor-pointer"
+                              >
+                                Añadir
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Interactive preview of the carousel inside editing form */}
+                          {newTourImages.length > 0 && (
+                            <div className="flex flex-col gap-1.5 mt-2 pt-2 border-t border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Vista Previa del Carrusel (Interactiva)</span>
+                              <ImageCarousel images={newTourImages} className="h-28 rounded-lg border shadow-inner w-full" autoPlay={false} />
+                            </div>
+                          )}
+
+                          {/* Grid of thumbnails with individual delete actions */}
+                          {newTourImages.length > 0 && (
+                            <div className="grid grid-cols-4 gap-1.5 mt-1 pt-1.5">
+                              {newTourImages.map((img, index) => (
+                                <div key={index} className="relative aspect-[4/3] rounded border border-slate-100 overflow-hidden bg-slate-100 group">
+                                  <img loading="lazy" src={img} className="w-full h-full object-cover" alt="" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setNewTourImages(prev => prev.filter((_, i) => i !== index));
+                                      showToast('Imagen eliminada de la lista.', 'info');
+                                    }}
+                                    className="absolute top-1 right-1 w-4 h-4 bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center rounded-full text-xs transition-colors shadow"
+                                    title="Eliminar de la lista"
+                                  >
+                                    &times;
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex gap-2 mt-1">
+                        {editingTourId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTourId(null);
+                              setNewTourName('');
+                              setNewTourAdultPrice(35);
+                              setNewTourKidPrice(15);
+                              setNewTourDesc('');
+                              setNewTourImg('');
+                              setNewTourDuration('Todo el día');
+                            }}
+                            className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded transition-colors text-center cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                        <button
+                          type="submit"
+                          className={`py-2 px-4 font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 cursor-pointer flex-1 ${
+                            editingTourId 
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white' 
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                          id="btn-admin-add-tour"
+                        >
+                          {editingTourId ? (
+                            <>Guardar Cambios</>
+                          ) : (
+                            <>
+                              <Plus size={13} /> Crear Paquete
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+  );
+
   return (
     <div className="flex flex-col gap-6" id="interactive-prototype-section">
       
@@ -4749,7 +5022,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </button>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                          {tours.slice(0, 3).map((tour, idx) => (
+                          {toursPublicos.slice(0, 3).map((tour, idx) => (
                             <button
                               key={tour.id}
                               onClick={() => { setSelectedTourId(tour.id); setClientSubTab('booking_form'); }}
@@ -4969,7 +5242,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       <span className="text-[11px] font-display font-semibold uppercase tracking-[0.1em] text-sky-700 bg-sky-50 border border-sky-100 rounded-full px-3 py-1.5 self-start">Desde $25 p/p</span>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {tours.map((tour) => (
+                    {toursPublicos.map((tour) => (
                   <div key={tour.id} className="group relative rounded-[28px] overflow-hidden min-h-[470px] bg-ink-900 shadow-[0_18px_40px_-12px_rgba(13,48,52,0.28)] flex flex-col justify-end transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_28px_56px_-14px_rgba(13,48,52,0.4)]">
                     {/* Imagen a sangre con zoom lento al hover (estilo referencia) */}
                     <div className="absolute inset-0 overflow-hidden">
@@ -5079,7 +5352,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         className="w-full bg-white border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
                         id="client-form-tour"
                       >
-                        {tours.map(t => (
+                        {toursPublicos.map(t => (
                           <option key={t.id} value={t.id}>{t.nombre} (Adultos: ${t.precioAdulto} / Niños: ${t.precioNino})</option>
                         ))}
                       </select>
@@ -6004,6 +6277,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <option value="bookings">📅 Agenda de Reservas</option>
                   <option value="new_manual">➕ Nueva Reserva (Llamada/WA)</option>
                   <option value="clients">👥 Directorio Clientes</option>
+                  <option value="tours">📦 Proponer Paquetes</option>
                   <option value="logout">🚪 Cerrar Sesión</option>
                 </select>
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-amber-400">
@@ -6060,6 +6334,15 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   id="op-subtab-clients"
                 >
                   Directorio Clientes
+                </button>
+                <button
+                  onClick={() => setOperatorSubTab('tours')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    operatorSubTab === 'tours' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                  id="op-subtab-tours"
+                >
+                  Paquetes ({tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion' || t.estadoPublicacion === 'rechazado').length})
                 </button>
                 <div className="w-[1px] h-6 bg-white/20 self-center mx-1"></div>
                 <button
@@ -7018,6 +7301,53 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </table>
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {operatorSubTab === 'tours' && (
+              <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
+                <div className="pb-3 border-b">
+                  <h4 className="font-bold text-slate-900 text-sm">Proponer paquetes turísticos</h4>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Tus propuestas quedan pendientes de aprobación y no son visibles para los clientes hasta que el administrador las publique.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion' || t.estadoPublicacion === 'rechazado').map(t => (
+                    <div key={t.id} className={`border rounded-xl p-3 flex flex-col gap-1 ${t.estadoPublicacion === 'rechazado' ? 'border-rose-200 bg-rose-50/40' : 'border-amber-200 bg-amber-50/40'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-800 truncate">{t.nombre}</span>
+                        <span className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${t.estadoPublicacion === 'rechazado' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+                          {t.estadoPublicacion === 'rechazado' ? 'Rechazado' : 'Pendiente'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-500 font-mono">${t.precioAdulto} / ${t.precioNino} · {t.duracion}</span>
+                      {t.motivoRechazo && <span className="text-[10px] text-rose-700 italic">Motivo: {t.motivoRechazo}</span>}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTourId(t.id);
+                          setNewTourName(t.nombre);
+                          setNewTourAdultPrice(t.precioAdulto);
+                          setNewTourKidPrice(t.precioNino);
+                          setNewTourDesc(t.descripcion);
+                          setNewTourDuration(t.duracion);
+                          setNewTourImages(t.imagenes || (t.imagen ? [t.imagen] : []));
+                          showToast('Paquete cargado en el formulario para reenviar la propuesta.', 'info');
+                        }}
+                        className="self-start text-[10px] font-bold text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
+                      >
+                        Editar y reenviar
+                      </button>
+                    </div>
+                  ))}
+                  {tours.every(t => t.estadoPublicacion !== 'pendiente_aprobacion' && t.estadoPublicacion !== 'rechazado') && (
+                    <p className="text-[11px] text-slate-400 italic col-span-full">No tienes propuestas pendientes.</p>
+                  )}
+                </div>
+
+                <div className="border-t pt-4">
+                  {renderTourEditor()}
                 </div>
               </div>
             )}
@@ -8283,6 +8613,41 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <p className="text-xs text-slate-400">Control de lanchas en mantenimiento preventivo para salvaguardar la seguridad y evitar sobreventas.</p>
                 </div>
 
+                {/* Cola de aprobación de paquetes propuestos por el operador */}
+                <div className="p-3 border border-amber-200 bg-amber-50/50 rounded-xl flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Paquetes pendientes de aprobación</span>
+                    <span className="font-mono text-[11px] font-bold text-amber-900">{tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion').length}</span>
+                  </div>
+                  {tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion').map(t => (
+                    <div key={t.id} className="bg-white border border-amber-100 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 truncate">{t.nombre}</div>
+                        <div className="text-[10px] text-slate-500 font-mono">${t.precioAdulto} / ${t.precioNino} · {t.duracion} · {t.capacidadMax} cupos</div>
+                      </div>
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleReviewTour(t.id, true)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          Publicar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleReviewTour(t.id, false)}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-[10px] font-bold cursor-pointer"
+                        >
+                          Rechazar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {tours.every(t => t.estadoPublicacion !== 'pendiente_aprobacion') && (
+                    <p className="text-[11px] text-amber-800/70 italic">No hay propuestas pendientes.</p>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Lanchas queue with state edit */}
                   <div className="flex flex-col gap-3">
@@ -8592,211 +8957,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </form>
                   </div>
 
-                  {/* Form 3: Tour/Paquete */}
-                  <div className={`border p-4 rounded-xl flex flex-col gap-3 transition-colors ${editingTourId ? 'bg-amber-50/50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
-                    <div className="flex items-center gap-1.5 pb-2 border-b">
-                      <Package className={editingTourId ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'} size={16} />
-                      <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider">
-                        {editingTourId ? 'Editar Paquete Turístico' : 'Añadir Nuevo Paquete Turístico'}
-                      </h5>
-                    </div>
-                    <form onSubmit={handleCreateTour} className="flex flex-col gap-2.5">
-                      <div>
-                        <input
-                          type="text"
-                          placeholder="Nombre del Tour (Ej. Tour de Avistamiento)"
-                          value={newTourName}
-                          onChange={(e) => setNewTourName(e.target.value)}
-                          className="w-full bg-white border p-2 rounded text-xs text-slate-800 font-medium"
-                          id="admin-new-tour-name-input"
-                          required
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Precio Adulto ($)</label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={newTourAdultPrice}
-                            onChange={(e) => setNewTourAdultPrice(parseFloat(e.target.value) || 0)}
-                            className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
-                            id="admin-new-tour-adult-price"
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Precio Niño ($)</label>
-                          <input
-                            type="number"
-                            min="0"
-                            value={newTourKidPrice}
-                            onChange={(e) => setNewTourKidPrice(parseFloat(e.target.value) || 0)}
-                            className="w-full bg-white border p-2 rounded text-xs font-mono text-slate-800"
-                            id="admin-new-tour-kid-price"
-                            required
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <input
-                          type="text"
-                          placeholder="Descripción breve..."
-                          value={newTourDesc}
-                          onChange={(e) => setNewTourDesc(e.target.value)}
-                          className="w-full bg-white border p-2 rounded text-xs text-slate-800"
-                          id="admin-new-tour-desc"
-                        />
-                      </div>
-                      <div className="flex flex-col gap-2.5">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Duración del Tour</label>
-                          <input
-                            type="text"
-                            placeholder="Ej. 4 Horas, Todo el día"
-                            value={newTourDuration}
-                            onChange={(e) => setNewTourDuration(e.target.value)}
-                            className="w-full bg-white border p-2 rounded text-xs text-slate-800"
-                            id="admin-new-tour-duration"
-                          />
-                        </div>
-
-                        {/* Drag and Drop Uploader */}
-                        <div className="flex flex-col gap-2 bg-white border border-slate-200 p-3 rounded-xl shadow-sm">
-                          <div className="flex justify-between items-center">
-                            <label className="text-[10px] font-bold text-slate-500 uppercase">Imágenes del Tour (Máx 4)</label>
-                            <span className="text-[10px] font-extrabold text-sky-600 font-mono bg-sky-50 px-1.5 py-0.5 rounded border border-sky-100">{newTourImages.length} / 4</span>
-                          </div>
-
-                          <div 
-                            onDragOver={(e) => { e.preventDefault(); }}
-                            onDrop={async (e) => {
-                              e.preventDefault();
-                              const files = Array.from(e.dataTransfer.files) as File[];
-                              await handleImageFiles(files);
-                            }}
-                            className="border border-dashed border-slate-200 hover:border-sky-400 bg-slate-50 hover:bg-slate-50/50 p-4 rounded-lg flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-all duration-200 group"
-                            onClick={() => document.getElementById('tour-file-uploader')?.click()}
-                          >
-                            <Upload size={18} className="text-slate-400 group-hover:text-sky-500 group-hover:scale-115 transition-transform duration-200" />
-                            <span className="text-xs font-semibold text-slate-600">Suelte hasta 4 imágenes aquí o haga clic</span>
-                            <span className="text-[9px] text-slate-400 font-medium">Formatos soportados: JPG, PNG, WEBP (Compresión Automática)</span>
-                            <input 
-                              type="file" 
-                              id="tour-file-uploader" 
-                              multiple 
-                              accept="image/*" 
-                              className="hidden" 
-                              onChange={async (e) => {
-                                const files = e.target.files ? (Array.from(e.target.files) as File[]) : [];
-                                await handleImageFiles(files);
-                              }}
-                            />
-                          </div>
-
-                          {/* Fallback Paste URL input */}
-                          <div className="flex flex-col gap-1 mt-1">
-                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">O agregue una URL externa</span>
-                            <div className="flex gap-1">
-                              <input
-                                type="text"
-                                placeholder="Pegar URL de Imagen (Opcional)"
-                                value={newTourImg}
-                                onChange={(e) => setNewTourImg(e.target.value)}
-                                className="flex-1 bg-slate-50 border p-1.5 rounded text-[11px] text-slate-800 focus:bg-white"
-                                id="admin-new-tour-image"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (newTourImg.trim()) {
-                                    if (newTourImages.length >= 4) {
-                                      showToast('Solo se permiten hasta 4 imágenes por tour.', 'error');
-                                      return;
-                                    }
-                                    setNewTourImages(prev => [...prev, newTourImg.trim()]);
-                                    setNewTourImg('');
-                                    showToast('Imagen por URL agregada al carrusel.', 'success');
-                                  } else {
-                                    showToast('Pegue una URL de imagen válida primero.', 'warning');
-                                  }
-                                }}
-                                className="px-3 bg-slate-900 text-white rounded text-xs hover:bg-slate-850 font-bold transition-colors cursor-pointer"
-                              >
-                                Añadir
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Interactive preview of the carousel inside editing form */}
-                          {newTourImages.length > 0 && (
-                            <div className="flex flex-col gap-1.5 mt-2 pt-2 border-t border-slate-100">
-                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Vista Previa del Carrusel (Interactiva)</span>
-                              <ImageCarousel images={newTourImages} className="h-28 rounded-lg border shadow-inner w-full" autoPlay={false} />
-                            </div>
-                          )}
-
-                          {/* Grid of thumbnails with individual delete actions */}
-                          {newTourImages.length > 0 && (
-                            <div className="grid grid-cols-4 gap-1.5 mt-1 pt-1.5">
-                              {newTourImages.map((img, index) => (
-                                <div key={index} className="relative aspect-[4/3] rounded border border-slate-100 overflow-hidden bg-slate-100 group">
-                                  <img loading="lazy" src={img} className="w-full h-full object-cover" alt="" />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setNewTourImages(prev => prev.filter((_, i) => i !== index));
-                                      showToast('Imagen eliminada de la lista.', 'info');
-                                    }}
-                                    className="absolute top-1 right-1 w-4 h-4 bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center rounded-full text-xs transition-colors shadow"
-                                    title="Eliminar de la lista"
-                                  >
-                                    &times;
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex gap-2 mt-1">
-                        {editingTourId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingTourId(null);
-                              setNewTourName('');
-                              setNewTourAdultPrice(35);
-                              setNewTourKidPrice(15);
-                              setNewTourDesc('');
-                              setNewTourImg('');
-                              setNewTourDuration('Todo el día');
-                            }}
-                            className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded transition-colors text-center cursor-pointer"
-                          >
-                            Cancelar
-                          </button>
-                        )}
-                        <button
-                          type="submit"
-                          className={`py-2 px-4 font-bold text-xs rounded transition-colors flex items-center justify-center gap-1 cursor-pointer flex-1 ${
-                            editingTourId 
-                              ? 'bg-amber-600 hover:bg-amber-700 text-white' 
-                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          }`}
-                          id="btn-admin-add-tour"
-                        >
-                          {editingTourId ? (
-                            <>Guardar Cambios</>
-                          ) : (
-                            <>
-                              <Plus size={13} /> Crear Paquete
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </form>
-                  </div>
+                  {renderTourEditor()}
                 </div>
               </div>
             )}

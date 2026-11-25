@@ -24,7 +24,8 @@ npm run dev
 En el panel de Supabase abre **SQL Editor → New query**, pega todo el contenido de
 [`supabase/schema.sql`](./supabase/schema.sql) y pulsa **Run**. Después ejecuta
 [`supabase/hardening.sql`](./supabase/hardening.sql) para activar RLS, la consulta
-segura de reservas y la validación de montos.
+segura de reservas y la validación de montos. Por último ejecuta
+[`supabase/tour_approval.sql`](./supabase/tour_approval.sql) para el flujo de paquetes.
 
 Ese script:
 

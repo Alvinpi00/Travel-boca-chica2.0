@@ -31,7 +31,12 @@ export interface Tour {
   imagenes?: string[];
   incluye?: string[]; // incluye: chalecos, capitanes, hielera, etc. (editable por Admin)
   activo?: boolean; // activo en DB (máscara en prototipo)
+  estadoPublicacion?: TourPublicationStatus;
+  motivoRechazo?: string;
+  propuestoPor?: string;
 }
+
+export type TourPublicationStatus = 'borrador' | 'pendiente_aprobacion' | 'publicado' | 'rechazado';
 
 export interface Lancha {
   id: string;

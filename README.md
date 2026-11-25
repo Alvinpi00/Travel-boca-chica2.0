@@ -11,7 +11,7 @@ npm run dev
 
 ## Base de datos
 
-La app funciona sin Supabase usando almacenamiento local, pero para reservas reales hay que conectar Supabase. Ver [SUPABASE_SETUP.md](./SUPABASE_SETUP.md), ejecutar [supabase/schema.sql](./supabase/schema.sql) y luego [supabase/hardening.sql](./supabase/hardening.sql).
+La app funciona sin Supabase usando almacenamiento local, pero para reservas reales hay que conectar Supabase. Ver [SUPABASE_SETUP.md](./SUPABASE_SETUP.md), ejecutar [supabase/schema.sql](./supabase/schema.sql), [supabase/hardening.sql](./supabase/hardening.sql) y [supabase/tour_approval.sql](./supabase/tour_approval.sql).
 
 ## Flujo de reserva
 
