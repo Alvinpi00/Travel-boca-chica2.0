@@ -239,11 +239,11 @@ CREATE POLICY partners_public_read ON public.partners
 -- Políticas de perfil: lectura de propio perfil / historial de puntos de propio perfil
 DROP POLICY IF EXISTS profiles_select_self ON public.profiles;
 CREATE POLICY profiles_select_self ON public.profiles
-  FOR SELECT TO anon USING (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = id::text);
+  FOR SELECT TO anon, authenticated USING (id = auth.uid());
 DROP POLICY IF EXISTS profiles_update_self ON public.profiles;
 CREATE POLICY profiles_update_self ON public.profiles
-  FOR UPDATE TO anon USING (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = id::text)
-  WITH CHECK (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = id::text);
+  FOR UPDATE TO anon, authenticated USING (id = auth.uid())
+  WITH CHECK (id = auth.uid());
 
 -- Políticas de reservas: lectura solo de las del propio usuario (por user_id o por teléfono)
 DROP POLICY IF EXISTS bookings_select_own ON public.bookings;

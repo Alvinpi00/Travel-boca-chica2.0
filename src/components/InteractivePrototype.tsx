@@ -4697,16 +4697,22 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           if (data.user) {
                             const userId = data.user.id;
                             // Consultar el perfil REAL de public.profiles (rol, activo, puntos)
-                            const { data: perfil } = await supabase
+                            const { data: perfil, error: perfilError } = await supabase
                               .from('profiles')
                               .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at')
                               .eq('id', userId)
                               .maybeSingle();
 
+                            if (perfilError) {
+                              console.error('Error leyendo el perfil:', perfilError);
+                              setLoginError('No se pudo leer tu perfil. Contacta al administrador.');
+                              await supabase.auth.signOut();
+                              return;
+                            }
+
                             if (!perfil) {
-                              setPersona('cliente_invitado');
-                              closeLoginPortal();
-                              showToast('Sesión iniciada correctamente.', 'success');
+                              setLoginError('Tu usuario no tiene perfil en el sistema. Solicita acceso al administrador.');
+                              await supabase.auth.signOut();
                               return;
                             }
 
