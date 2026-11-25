@@ -16,6 +16,7 @@ import GuiaLocalView from './GuiaLocalView';
 import MisPuntosView from './MisPuntosView';
 import B2BPortalView from './B2BPortalView';
 import RegistroView from './RegistroView';
+import MiniProfile from './MiniProfile';
 import ExtrasSelector from './ExtrasSelector';
 import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares, reversalDePuntosSiCancelada } from '../lib/points';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
@@ -291,6 +292,20 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setTimeout(() => {
       setToast(prev => ({ ...prev, show: false }));
     }, 4000);
+  };
+
+  const handleLogout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      try { await supabase.auth.signOut(); } catch (err) { console.warn('Error al cerrar sesión:', err); }
+    }
+    setProfile(null);
+    setPersona('cliente_invitado');
+    setLoyaltyTransactions([]);
+    setTrackedBooking(null);
+    setCanjearPuntosActivo(false);
+    setClientSubTab('about');
+    closeLoginPortal();
+    showToast('Sesión cerrada correctamente.', 'info');
   };
 
   const showConfirm = (title: string, message: string, onConfirm: () => void, onCancel?: () => void) => {
@@ -580,6 +595,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
   // --- Sistema de Puntos y Aliados (actual) ---
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [equipoPerfiles, setEquipoPerfiles] = useState<Profile[]>([]);
   const [loyaltyTransactions, setLoyaltyTransactions] = useState<LoyaltyTransaction[]>([]);
   const [islands, setIslands] = useState<Island[]>(INITIAL_ISLANDS);
   const [tourExtras, setTourExtras] = useState<TourExtra[]>(INITIAL_TOUR_EXTRAS);
@@ -612,6 +628,11 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
   }, [bookings, trackedBooking?.id]);
+
+  const viajesCliente = bookings.filter(b =>
+    (profile && b.userId === profile.id) ||
+    (profile?.telefono && b.telefonoCliente.replace(/\D/g, '') === profile.telefono.replace(/\D/g, ''))
+  ).length;
 
   // catálogo visible al público: solo paquetes publicados por el administrador
   const toursPublicos = useMemo(
@@ -3168,8 +3189,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
 
-    // --- PUNTOS (actual): Acumulación al confirmar (1 punto por cada $1 pagado) ---
+    // --- PUNTOS: canje + acumulación al confirmar ---
     const puntosGanadosAlConfirmar = calcularPuntosPorPago(selectedValidationBooking.costoTotal);
+    const puntosCanjeados = Math.max(0, selectedValidationBooking.puntosUsados || 0);
+    const nuevoSaldoPuntos = Math.max(0, (profile?.puntosTotales || 0) - puntosCanjeados + puntosGanadosAlConfirmar);
     setBookings(prev => prev.map(b => {
       if (b.id === selectedValidationBooking.id) {
         return {
@@ -3195,32 +3218,54 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       return b;
     }));
 
-    // --- PUNTOS (actual): Registro de movimientos en loyalty_transactions + saldo del perfil ---
+    // --- Movimientos de puntos y saldo del perfil ---
+    const nuevosMovimientos: LoyaltyTransaction[] = [];
+    if (puntosCanjeados > 0) {
+      nuevosMovimientos.push({
+        id: 'tx-' + Math.floor(10000 + Math.random() * 90000),
+        userId: profile?.id || '',
+        bookingId: selectedValidationBooking.id,
+        puntos: -puntosCanjeados,
+        tipo: 'canjeado',
+        descripcion: `Canje de ${puntosCanjeados} puntos en la reserva ${selectedValidationBooking.id} ($${puntosAaDolares(puntosCanjeados).toFixed(2)} de crédito)`,
+        createdAt: new Date().toISOString(),
+      });
+    }
     if (puntosGanadosAlConfirmar > 0) {
-      if (profile) {
-        setProfile((prev) =>
-          prev ? { ...prev, puntosTotales: (prev.puntosTotales || 0) + puntosGanadosAlConfirmar } : prev
-        );
-      }
-      const tx = {
+      nuevosMovimientos.push({
         id: 'tx-' + Math.floor(10000 + Math.random() * 90000),
         userId: profile?.id || '',
         bookingId: selectedValidationBooking.id,
         puntos: puntosGanadosAlConfirmar,
-        tipo: 'acumulado' as const,
+        tipo: 'acumulado',
         descripcion: `Puntos por confirmación de la reserva ${selectedValidationBooking.id} ($${selectedValidationBooking.costoTotal.toFixed(2)})`,
         createdAt: new Date().toISOString(),
-      };
-      setLoyaltyTransactions((prev) => [tx, ...prev]);
+      });
+    }
+
+    if (nuevosMovimientos.length > 0) {
+      if (profile?.id) {
+        setProfile(prev => prev ? { ...prev, puntosTotales: nuevoSaldoPuntos } : prev);
+      }
+      setLoyaltyTransactions(prev => [...nuevosMovimientos, ...prev]);
       if (isSupabaseConfigured && supabase && profile?.id) {
         try {
-          await supabase.from('loyalty_transactions').insert({
-            user_id: profile.id,
-            booking_id: selectedValidationBooking.id,
-            puntos: puntosGanadosAlConfirmar,
-            tipo: 'acumulado',
-            descripcion: tx.descripcion,
-          });
+          if (puntosCanjeados > 0 || puntosGanadosAlConfirmar > 0) {
+            const { error: perfilErr } = await supabase
+              .from('profiles')
+              .update({ puntos_totales: nuevoSaldoPuntos })
+              .eq('id', profile.id);
+            if (perfilErr) throw perfilErr;
+          }
+          for (const mv of nuevosMovimientos) {
+            await supabase.from('loyalty_transactions').insert({
+              user_id: mv.userId,
+              booking_id: mv.bookingId,
+              puntos: mv.puntos,
+              tipo: mv.tipo,
+              descripcion: mv.descripcion,
+            });
+          }
         } catch (err) {
           console.warn('Sin DB para puntos', err);
         }
@@ -3718,6 +3763,67 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     cargarDatosAliados();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Recuperación de contraseña: detectar el enlace del correo (hash o code PKCE)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    const abrirCambioContrasena = () => {
+      openLoginPortal();
+      setShowForgotPassword(true);
+      setForgotPasswordStep('new_password');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    };
+    const params = new URLSearchParams(window.location.search);
+    const esRecuperacion = window.location.hash.includes('type=recovery') || params.get('type') === 'recovery';
+    const code = params.get('code');
+    if (code) {
+      supabase.auth.exchangeCodeForSession(code).then(({ error }) => {
+        if (!error) abrirCambioContrasena();
+        else console.warn('No se pudo canjear el código de recuperación:', error.message);
+      });
+    } else if (esRecuperacion) {
+      abrirCambioContrasena();
+    }
+  }, []);
+
+  // Perfiles de clientes para que administrador/operador/aliado vean sus puntos
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    if (!['administrador', 'operador', 'aliado'].includes(persona)) {
+      setEquipoPerfiles([]);
+      return;
+    }
+    let cancelado = false;
+    supabase
+      .from('profiles')
+      .select('id, nombre, telefono, email, rol, activo, puntos_totales')
+      .then(({ data, error }) => {
+        if (cancelado) return;
+        if (error) {
+          console.warn('No se pudieron cargar perfiles para el equipo:', error.message);
+          return;
+        }
+        setEquipoPerfiles((data || []).map((p: any) => ({
+          id: p.id,
+          nombre: p.nombre ?? null,
+          telefono: p.telefono ?? null,
+          email: p.email,
+          rol: p.rol,
+          activo: p.activo ?? true,
+          puntosTotales: p.puntos_totales ?? 0,
+        })));
+      });
+    return () => { cancelado = true; };
+  }, [persona]);
+
+  const puntosDeCliente = (c: { email?: string; telefono: string }): number => {
+    const tel = String(c.telefono || '').replace(/\D/g, '');
+    const perfil = equipoPerfiles.find(p =>
+      (c.email && p.email?.toLowerCase() === c.email.toLowerCase()) ||
+      (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
+    );
+    return Math.max(0, perfil?.puntosTotales || 0);
+  };
 
 
   const renderTourEditor = () => (
@@ -4301,11 +4407,13 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     }`}
                     id="client-subtab-guia-local"
                   >Guía Local</button>
-                  <button
-                    onClick={openLoginPortal}
-                    className="relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] text-white/70 hover:text-white transition-colors"
-                    id="client-nav-login"
-                  >Iniciar Sesión</button>
+                  {!profile && (
+                    <button
+                      onClick={openLoginPortal}
+                      className="relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] text-white/70 hover:text-white transition-colors"
+                      id="client-nav-login"
+                    >Iniciar Sesión</button>
+                  )}
                   {profile && (
                     <button
                       onClick={() => { setClientSubTab('mis_puntos'); closeLoginPortal(); }}
@@ -4325,7 +4433,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     { label: 'Tours', action: () => { setClientSubTab('catalog'); closeLoginPortal(); }, active: clientSubTab === 'catalog' && !showLoginPortal },
                     { label: 'Consultar Reserva', action: () => { setClientSubTab('track'); closeLoginPortal(); }, active: clientSubTab === 'track' && !showLoginPortal },
                     { label: 'Guía Local', action: () => { setClientSubTab('guia_local'); closeLoginPortal(); }, active: clientSubTab === 'guia_local' && !showLoginPortal },
-                    { label: 'Iniciar Sesión', action: openLoginPortal, active: showLoginPortal },
+                    { label: !profile ? 'Iniciar Sesión' : 'Mi Perfil', action: profile ? () => setClientSubTab('mis_puntos') : openLoginPortal, active: showLoginPortal || (!!profile && clientSubTab === 'mis_puntos') },
                     ...(profile ? [{ label: 'Mis Puntos', action: () => { setClientSubTab('mis_puntos'); closeLoginPortal(); }, active: clientSubTab === 'mis_puntos' && !showLoginPortal }] : []),
                   ].map((item) => (
                     <button
@@ -4341,7 +4449,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <span className="h-1.5 w-1.5 rounded-full bg-sky-300 animate-pulse" />
                   Boca Chica · Chiriquí · Panamá
                 </span>
+                {profile && (
+                  <MiniProfile
+                    profile={profile}
+                    viajes={viajesCliente}
+                    onOpenPoints={() => { setClientSubTab('mis_puntos'); closeLoginPortal(); }}
+                    onLogout={() => void handleLogout()}
+                  />
+                )}
               </div>
+              {profile && (
+                <div className="sm:hidden px-4 pb-2 flex justify-end">
+                  <MiniProfile
+                    profile={profile}
+                    viajes={viajesCliente}
+                    onOpenPoints={() => { setClientSubTab('mis_puntos'); closeLoginPortal(); }}
+                    onLogout={() => void handleLogout()}
+                  />
+                </div>
+              )}
             </nav>
 
             {/* Render Login Portal if requested */}
@@ -7273,6 +7399,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <th className="p-2">Teléfono</th>
                             <th className="p-2">Correo</th>
                             <th className="p-2">Fecha Alta</th>
+                            <th className="p-2">Puntos</th>
                             <th className="p-2">Notas</th>
                             <th className="p-2 text-right">Acción</th>
                           </tr>
@@ -7284,6 +7411,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               <td className="p-2 font-mono">{c.telefono}</td>
                               <td className="p-2 text-slate-500">{c.email || '-'}</td>
                               <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
+                              <td className="p-2 font-mono font-bold text-emerald-700">{puntosDeCliente(c)}</td>
                               <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
                               <td className="p-2 text-right">
                                 <button
@@ -9923,6 +10051,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <th className="p-2">Teléfono</th>
                             <th className="p-2">Correo</th>
                             <th className="p-2">Fecha Alta</th>
+                            <th className="p-2">Puntos</th>
                             <th className="p-2">Notas</th>
                             <th className="p-2 text-right">Acción</th>
                           </tr>
@@ -9934,6 +10063,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               <td className="p-2 font-mono">{c.telefono}</td>
                               <td className="p-2 text-slate-500">{c.email || '-'}</td>
                               <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
+                              <td className="p-2 font-mono font-bold text-emerald-700">{puntosDeCliente(c)}</td>
                               <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
                               <td className="p-2 text-right">
                                 <button

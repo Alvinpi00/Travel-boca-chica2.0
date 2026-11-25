@@ -25,5 +25,16 @@ CREATE POLICY loyalty_select_self ON public.loyalty_transactions
   FOR SELECT TO anon, authenticated
   USING (user_id = auth.uid());
 
+-- El equipo puede ver el saldo de puntos de sus clientes
+DROP POLICY IF EXISTS profiles_staff_read ON public.profiles;
+CREATE POLICY profiles_staff_read ON public.profiles
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = auth.uid() AND p.activo = true AND p.rol IN ('administrador', 'operador', 'aliado')
+    )
+  );
+
 -- Verificación: tras iniciar sesión, esta consulta debe devolver el rol real.
 -- select id, email, rol from public.profiles where id = auth.uid();
