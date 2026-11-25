@@ -133,6 +133,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
   // Password reset/recovery states
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [cambioContrasenaForzado, setCambioContrasenaForzado] = useState(false);
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
   const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false);
   const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
@@ -292,6 +293,13 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setTimeout(() => {
       setToast(prev => ({ ...prev, show: false }));
     }, 4000);
+  };
+
+  const cerrarSesionStaff = async () => {
+    if (isSupabaseConfigured && supabase) {
+      try { await supabase.auth.signOut(); } catch (err) { console.warn('Error al cerrar sesión:', err); }
+    }
+    window.location.assign(window.location.pathname);
   };
 
   const handleLogout = async () => {
@@ -932,6 +940,13 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [customFileType, setCustomFileType] = useState('');
 
   // Operator Register Payment Modal States
+  const [nuevoStaffEmail, setNuevoStaffEmail] = useState('');
+  const [nuevoStaffPass, setNuevoStaffPass] = useState('');
+  const [nuevoStaffRol, setNuevoStaffRol] = useState<'operador' | 'administrador' | 'aliado'>('operador');
+  const [nuevoStaffNombre, setNuevoStaffNombre] = useState('');
+  const [staffCreado, setStaffCreado] = useState<{ email: string; password: string; rol: string } | null>(null);
+  const [creandoStaff, setCreandoStaff] = useState(false);
+
   const [operatorPaymentBooking, setOperatorPaymentBooking] = useState<Booking | null>(null);
   const [opPayAmount, setOpPayAmount] = useState<number>(0);
   const [opPayMethod, setOpPayMethod] = useState<PaymentMethod>('Efectivo');
@@ -1780,7 +1795,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   
   // Manual booking fields
   const [manualTourId, setManualTourId] = useState(() => tours[0]?.id || 'tour-1');
-  const [manualDate, setManualDate] = useState('2026-07-02');
+  const [manualDate, setManualDate] = useState(todayISO());
   const [manualTime, setManualTime] = useState('08:30');
   const [manualAdults, setManualAdults] = useState<number | ''>(2);
   const [manualKids, setManualKids] = useState<number | ''>(0);
@@ -2477,6 +2492,43 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         : `Paquete rechazado. El operador fue notificado con el motivo.`,
       'success'
     );
+  };
+
+  // Alta de personal por el administrador (contraseña temporal obligatoria a cambiar)
+  const handleCrearStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (persona !== 'administrador') {
+      showToast('Solo el administrador puede crear accesos.', 'error');
+      return;
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      showToast('Se necesita Supabase para crear usuarios reales.', 'error');
+      return;
+    }
+    setCreandoStaff(true);
+    try {
+      const { data, error } = await supabase.rpc('crear_usuario_staff', {
+        p_email: nuevoStaffEmail.trim(),
+        p_password: nuevoStaffPass,
+        p_rol: nuevoStaffRol,
+        p_nombre: nuevoStaffNombre.trim() || null,
+      });
+      if (error) throw error;
+      setStaffCreado({
+        email: nuevoStaffEmail.trim(),
+        password: nuevoStaffPass,
+        rol: nuevoStaffRol,
+      });
+      setNuevoStaffEmail('');
+      setNuevoStaffPass('');
+      setNuevoStaffNombre('');
+      showToast('Acceso creado. Entrega la contraseña temporal al personal.', 'success');
+    } catch (err: any) {
+      console.error('Error creando usuario de personal:', err);
+      showToast(err?.message || 'No se pudo crear el acceso.', 'error');
+    } finally {
+      setCreandoStaff(false);
+    }
   };
 
   // Handle manual booking receipt file upload
@@ -3540,20 +3592,18 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       const dateStr = b.fechaTour; // "YYYY-MM-DD"
       
       if (reportPeriod === 'today') {
-        const todayStr = new Date().toISOString().split('T')[0]; // Current date
-        // Note: For mock data experience, we also count TBC-8502 date '2026-07-02' as "today" if it fits,
-        // but let's make it match todayStr or the main mock date '2026-07-02'
-        return dateStr === todayStr || dateStr === '2026-07-02'; 
+        return dateStr === todayISO();
       }
-      
+
       if (reportPeriod === 'week') {
-        // Range 2026-06-28 to 2026-07-05 covers most mock data
-        return dateStr >= '2026-06-28' && dateStr <= '2026-07-05';
+        const inicio = new Date();
+        inicio.setDate(inicio.getDate() - 6);
+        const inicioStr = `${inicio.getFullYear()}-${String(inicio.getMonth() + 1).padStart(2, '0')}-${String(inicio.getDate()).padStart(2, '0')}`;
+        return dateStr >= inicioStr && dateStr <= todayISO();
       }
-      
+
       if (reportPeriod === 'month') {
-        // Month of July/June 2026
-        return dateStr.startsWith('2026-07') || dateStr.startsWith('2026-06');
+        return dateStr.startsWith(todayISO().slice(0, 7));
       }
       
       if (reportPeriod === 'custom') {
@@ -3764,6 +3814,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Al iniciar sesión, precarga los datos del perfil en el formulario (siempre editables)
+  useEffect(() => {
+    if (!profile) return;
+    setClientName(prev => prev || profile.nombre || '');
+    setClientEmail(prev => prev || profile.email || '');
+    setClientPhone(prev => prev || profile.telefono || '');
+  }, [profile?.id, profile?.nombre, profile?.email, profile?.telefono]);
+
   // Recuperación de contraseña: detectar el enlace del correo (hash o code PKCE)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
@@ -3811,6 +3869,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           rol: p.rol,
           activo: p.activo ?? true,
           puntosTotales: p.puntos_totales ?? 0,
+                          debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
         })));
       });
     return () => { cancelado = true; };
@@ -4667,7 +4726,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </div>
                           <h3 className="font-bold text-lg text-slate-950 font-sans">Establecer nueva contraseña</h3>
                           <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Por favor, ingresa tu nueva contraseña de acceso.
+                            {cambioContrasenaForzado
+                              ? 'Tu cuenta usa una contraseña temporal asignada por el administrador. Debes cambiarla para continuar.'
+                              : 'Por favor, ingresa tu nueva contraseña de acceso.'}
                           </p>
                         </div>
 
@@ -4701,6 +4762,24 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                               if (error) {
                                 setLoginError(error.message);
+                              } else if (cambioContrasenaForzado && profile?.id && supabase) {
+                                const { error: flagErr } = await supabase
+                                  .from('profiles')
+                                  .update({ debe_cambiar_contrasena: false })
+                                  .eq('id', profile.id);
+                                if (flagErr) {
+                                  setLoginError('Contraseña cambiada, pero no se pudo actualizar el estado. Intenta de nuevo.');
+                                  return;
+                                }
+                                setProfile(prev => prev ? { ...prev, debeCambiarContrasena: false } : prev);
+                                setCambioContrasenaForzado(false);
+                                setForgotPasswordStep('email');
+                                setForgotPasswordCode('');
+                                setForgotPasswordEmail('');
+                                setResetPasswordValue('');
+                                setResetPasswordConfirmValue('');
+                                setShowForgotPassword(false);
+                                showToast('Contraseña actualizada. Ya puedes usar el sistema.', 'success');
                               } else {
                                 // Sign out to clear any temporary recovery session
                                 await supabase.auth.signOut();
@@ -4859,8 +4938,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               partnerId: (perfil as any).partner_id ?? null,
                               activo: (perfil as any).activo ?? true,
                               puntosTotales: (perfil as any).puntos_totales ?? 0,
+                              debeCambiarContrasena: (perfil as any).debe_cambiar_contrasena === true,
                               createdAt: (perfil as any).created_at ?? undefined,
                             });
+
+                            if ((perfil as any).debe_cambiar_contrasena === true) {
+                              setCambioContrasenaForzado(true);
+                              setShowForgotPassword(true);
+                              setForgotPasswordStep('new_password');
+                              setForgotPasswordEmail(perfil.email);
+                              setLoginError('');
+                              return;
+                            }
 
                             // Cargar historial de puntos (loyalty_transactions)
                             try {
@@ -5019,6 +5108,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         partnerId: p.partner_id ?? null,
                         activo: p.activo ?? true,
                         puntosTotales: p.puntos_totales ?? 0,
+                          debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
                         createdAt: p.created_at ?? undefined,
                       });
                     }
@@ -6391,10 +6481,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   onChange={(e) => {
                     const value = e.target.value;
                     if (value === 'logout') {
-                      setPersona('cliente_invitado');
-                      setLoginEmail('');
-                      setLoginPassword('');
-                      showToast('Sesión de Operador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                      void cerrarSesionStaff();
                     } else {
                       if (value === 'new_manual') {
                         setSelectedExistingClient(null);
@@ -6479,10 +6566,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 <div className="w-[1px] h-6 bg-white/20 self-center mx-1"></div>
                 <button
                   onClick={() => {
-                    setPersona('cliente_invitado');
-                    setLoginEmail('');
-                    setLoginPassword('');
-                    showToast('Sesión de Operador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                    void cerrarSesionStaff();
                   }}
                   className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
                   id="op-subtab-logout"
@@ -7868,10 +7952,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   onChange={(e) => {
                     const value = e.target.value;
                     if (value === 'logout') {
-                      setPersona('cliente_invitado');
-                      setLoginEmail('');
-                      setLoginPassword('');
-                      showToast('Sesión de Administrador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                      void cerrarSesionStaff();
                     } else {
                       setAdminSubTab(value as any);
                     }
@@ -7960,10 +8041,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 <div className="w-[1px] h-6 bg-white/20 self-center mx-1"></div>
                 <button
                   onClick={() => {
-                    setPersona('cliente_invitado');
-                    setLoginEmail('');
-                    setLoginPassword('');
-                    showToast('Sesión de Administrador cerrada correctamente. Volviendo a la vista de cliente.', 'info');
+                    void cerrarSesionStaff();
                   }}
                   className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1 cursor-pointer"
                   id="admin-subtab-logout"
@@ -8572,7 +8650,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                         reportPeriod === 'today' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
                       }`}
-                      title="Muestra hoy (o el día activo en simulador: 2026-07-02)"
+                      title="Muestra las reservas del día de hoy"
                     >
                       Hoy
                     </button>
@@ -8581,7 +8659,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                         reportPeriod === 'week' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
                       }`}
-                      title="Rango: 2026-06-28 al 2026-07-05 (Semana inicial)"
+                      title="Últimos 7 días"
                     >
                       Esta Semana
                     </button>
@@ -8590,7 +8668,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                         reportPeriod === 'month' ? 'bg-emerald-600 text-white' : 'bg-white border text-slate-600 hover:bg-slate-100'
                       }`}
-                      title="Mes de Junio/Julio 2026"
+                      title="Mes actual"
                     >
                       Este Mes
                     </button>
@@ -8779,6 +8857,64 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   ))}
                   {tours.every(t => t.estadoPublicacion !== 'pendiente_aprobacion') && (
                     <p className="text-[11px] text-amber-800/70 italic">No hay propuestas pendientes.</p>
+                  )}
+                </div>
+
+                {/* Alta de personal: el admin asigna correo, rol y contraseña temporal */}
+                <div className="p-3 border border-emerald-200 bg-emerald-50/40 rounded-xl flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">Asignar acceso de personal</span>
+                    <span className="text-[9px] text-emerald-800">Deberán cambiar la contraseña al entrar</span>
+                  </div>
+                  <form onSubmit={handleCrearStaff} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                    <input
+                      type="text"
+                      placeholder="Nombre (opcional)"
+                      value={nuevoStaffNombre}
+                      onChange={e => setNuevoStaffNombre(e.target.value)}
+                      className="bg-white border border-slate-200 p-2 rounded text-xs text-slate-800 sm:col-span-1"
+                    />
+                    <input
+                      type="email"
+                      placeholder="correo@real.com"
+                      value={nuevoStaffEmail}
+                      onChange={e => setNuevoStaffEmail(e.target.value)}
+                      className="bg-white border border-slate-200 p-2 rounded text-xs text-slate-800 sm:col-span-2"
+                      required
+                    />
+                    <select
+                      value={nuevoStaffRol}
+                      onChange={e => setNuevoStaffRol(e.target.value as any)}
+                      className="bg-white border border-slate-200 p-2 rounded text-xs text-slate-800"
+                    >
+                      <option value="operador">Operador</option>
+                      <option value="administrador">Administrador</option>
+                      <option value="aliado">Aliado</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Contraseña temporal"
+                      value={nuevoStaffPass}
+                      onChange={e => setNuevoStaffPass(e.target.value)}
+                      className="bg-white border border-slate-200 p-2 rounded text-xs text-slate-800"
+                      minLength={8}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={creandoStaff}
+                      className="py-2 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      {creandoStaff ? 'Creando...' : 'Crear acceso'}
+                    </button>
+                  </form>
+                  {staffCreado && (
+                    <div className="bg-white border border-emerald-200 rounded-lg p-2.5 text-[11px] text-emerald-900 flex flex-col gap-1">
+                      <span className="font-bold">Acceso creado — entrégalo al personal:</span>
+                      <span className="font-mono">{staffCreado.email} · {staffCreado.rol}</span>
+                      <span className="font-mono font-bold">Contraseña temporal: {staffCreado.password}</span>
+                      <button type="button" onClick={() => setStaffCreado(null)} className="self-start text-[10px] font-bold underline">Ocultar</button>
+                    </div>
                   )}
                 </div>
 

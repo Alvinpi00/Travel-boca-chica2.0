@@ -135,6 +135,7 @@ export interface Profile {
   puntosTotales: number;
   puntosUsados?: number;
   createdAt?: string | null;
+  debeCambiarContrasena?: boolean;
 }
 
 export interface LoyaltyTransaction {
