@@ -22,6 +22,7 @@ Preguntas que la auditoría **no pudo responder con evidencia del repositorio o 
 | P-16 | ¿Se actualizará `SUPABASE_SETUP.md` y el README para reflejar bucket privado, Gmail SMTP y `auth_profiles_fix.sql`? | Hoy `SUPABASE_SETUP.md` describe el bucket como público y omite SMTP | Documentación operativa |
 | P-17 | ¿Se conservan las columnas heredadas `is_custom`, `islas_seleccionadas` y `custom_*`? | Están en la BD pero la UI eliminó Tour Personalizado | Modelo de datos: deuda técnica |
 | P-18 | ¿Qué alcance tendrá el módulo de aliados? | Existe portal B2B y tabla `partners`, pero no se verificaron reglas de negocio de incentivos más allá de mostrar porcentaje/monto fijo | CU B2B y reglas de negocio |
+| P-19 | ¿Cuál es la fuente válida de los aliados? | `supabase/schema.sql:306` siembra “Hotel Butterworth L” con incentivo fijo 500 y eso es lo que existe en vivo, pero `src/data/mockData.ts:205-211` define “Resort Isla Palenque” con incentivo fijo 25 como dato local de respaldo | Inventario de aliados e incentivos |
 
 ---
 
