@@ -1,0 +1,20 @@
+%% Actividad: reserva pública con comprobante
+flowchart TD
+    A([Inicio]) --> B[Seleccionar tour publicado]
+    B --> C[Elegir fecha futura, hora y pasajeros]
+    C --> D{¿Cupos suficientes?}
+    D -- No --> C
+    D -- Sí --> E[Completar datos de contacto]
+    E --> F[Elegir Yappy / ACH / PayPal]
+    F --> G[Adjuntar comprobante]
+    G --> H{¿Formato y tamaño válidos?}
+    H -- No --> G
+    H -- Sí --> I[Subir a Storage o usar dataURL]
+    I --> J[INSERT bookings: pendiente_validacion]
+    J --> K[Mostrar factura única y QR]
+    K --> L([Fin])
+
+    J --> M[ Administrador valida comprobante ]
+    M --> N[Asignar lancha y guía]
+    N --> O[UPDATE bookings: confirmada]
+    O --> P[Actualizar puntos y notificar WhatsApp]

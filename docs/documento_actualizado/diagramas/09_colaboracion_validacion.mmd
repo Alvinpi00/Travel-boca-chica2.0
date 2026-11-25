@@ -1,0 +1,20 @@
+%% Diagrama de colaboración / comunicación: validación de reserva
+%% Evidencia: InteractivePrototype.tsx:3010-3370, 3124-3265
+sequenceDiagram
+    participant A as Administrador / Operador
+    participant V as Vista Validación
+    participant C as Controlador (InteractivePrototype)
+    participant D as Supabase DB
+    participant P as Motor de puntos
+    participant W as WhatsApp
+
+    A->>V: Selecciona reserva pendiente
+    V->>C: handleSelectValidation(booking)
+    C->>D: SELECT bookings WHERE estado = pendiente_validacion
+    A->>V: Revisa comprobante y asigna lancha/guía
+    V->>C: handleConfirmValidation(valBoatId, valGuideId, valAbono)
+    C->>D: UPDATE bookings (confirmada, montos, recursos)
+    C->>P: calcularPuntosPorPago + canje
+    P-->>C: puntos ganados / usados
+    C->>D: UPDATE profiles + INSERT loyalty_transactions
+    C->>W: window.open(wa.me con resumen/factura)

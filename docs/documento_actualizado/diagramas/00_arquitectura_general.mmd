@@ -1,0 +1,30 @@
+%% Arquitectura general real — sin backend independiente
+%% Evidencia: src/lib/supabase.ts, package.json, InteractivePrototype.tsx:42-153, 390-507
+flowchart TB
+    subgraph CLIENTE["Capa de presentación (navegador)"]
+        UI["App.tsx + InteractivePrototype.tsx<br/>React 19 · Vite 6 · Tailwind 4"]
+        COMP["Componentes visuales<br/>MiniProfile · MisPuntosView · B2BPortalView<br/>RegistroView · GuiaLocalView · ExtrasSelector<br/>ImageCarousel · QRReservation · SpecsViewer"]
+        LIBS["Utilidades puras<br/>bookingRules · points · whatsapp"]
+        UI --> COMP
+        UI --> LIBS
+    end
+
+    subgraph SUPA["Supabase (backend como servicio)"]
+        AUTH["Supabase Auth<br/>signIn · signUp · recovery"]
+        API["PostgREST /rest/v1<br/>tablas y RPC"]
+        STORAGE["Storage<br/>bucket comprobantes privado"]
+        PG[("PostgreSQL<br/>RLS · triggers · funciones")]
+        AUTH --> PG
+        API --> PG
+        STORAGE --> PG
+    end
+
+    UI --> AUTH
+    UI --> API
+    UI --> STORAGE
+
+    AUTH --> SMTP["Gmail SMTP<br/>correo de recuperación"]
+    UI --> WA["WhatsApp wa.me / api.whatsapp.com<br/>enlace, no API"]
+    UI --> REDES["Instagram / TikTok<br/>enlaces externos"]
+
+    VERCEL["Vercel<br/> hosting de la SPA"] --> UI

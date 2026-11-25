@@ -1,0 +1,14 @@
+%% Flujo de estados real de una reserva
+%% Evidencia: src/types.ts:69-75, InteractivePrototype.tsx:3124-3370, 3371-3423
+stateDiagram-v2
+    [*] --> pendiente_validacion : reserva pública con comprobante
+    [*] --> pendiente_pago : reserva manual/efectivo o rechazo de comprobante
+    [*] --> pendiente_cotizacion : reserva B2B de aliado
+
+    pendiente_validacion --> confirmada : admin/operador valida y asigna recursos
+    pendiente_validacion --> pendiente_pago : rechazo de comprobante
+    pendiente_pago --> pendiente_validacion : cliente/operador sube comprobante
+    pendiente_cotizacion --> pendiente_validacion : operador cotiza y solicita pago
+    confirmada --> cancelada : cancelación (revierte puntos ganados)
+    pendiente_pago --> cancelada : cancelación
+    pendiente_validacion --> cancelada : cancelación

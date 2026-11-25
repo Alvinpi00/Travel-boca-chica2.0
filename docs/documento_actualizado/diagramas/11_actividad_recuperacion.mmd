@@ -1,0 +1,19 @@
+%% Actividad: recuperación de contraseña
+flowchart TD
+    A([Inicio]) --> B[Iniciar sesión → ¿Olvidaste tu contraseña?]
+    B --> C[Ingresar correo]
+    C --> D[resetPasswordForEmail con redirect al origen]
+    D --> E[Envío por Gmail SMTP]
+    E --> F[Usuario abre enlace del correo]
+    F --> G{¿Detecta type=recovery o ?code=?}
+    G -- "?code=" --> H[exchangeCodeForSession]
+    G -- "type=recovery" --> I[Mostrar nueva contraseña]
+    H --> I
+    I --> J[Ingresar y confirmar contraseña segura]
+    J --> K[updateUser]
+    K --> L{¿Cambio temporal obligatorio?}
+    L -- Sí --> M[UPDATE debe_cambiar_contrasena=false]
+    M --> N[Entrar al panel según rol]
+    L -- No --> O[signOut y solicitar nuevo ingreso]
+    N --> P([Fin])
+    O --> P

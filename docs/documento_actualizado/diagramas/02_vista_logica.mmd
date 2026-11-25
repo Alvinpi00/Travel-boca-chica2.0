@@ -1,0 +1,71 @@
+%% Vista lógica — componentes y dependencias reales
+%% Evidencia: imports de src/components/InteractivePrototype.tsx:1-24 y src/App.tsx:1-3
+classDiagram
+    class App {
+      +showLoginPortal: boolean
+      +scrolled: boolean
+      +scrollProgress: number
+      +goToTours()
+      +renderHeader()
+      +renderFooter()
+    }
+    class InteractivePrototype {
+      +persona: UserRole
+      +profile: Profile
+      +clientSubTab
+      +operatorSubTab
+      +adminSubTab
+      +bookings: Booking[]
+      +tours: Tour[]
+      +syncAndSeed()
+      +handleClientBookingSubmit()
+      +handleSearchBooking()
+      +handleConfirmValidation()
+      +handleCrearStaff()
+      +generateInvoicePDF()
+    }
+    class SupabaseClient {
+      +auth
+      +from(table)
+      +rpc(name)
+      +storage.from(bucket)
+    }
+    class BookingRules {
+      +todayISO()
+      +isValidFutureDate()
+      +calcularCupos()
+      +validarComprobante()
+    }
+    class Points {
+      +calcularPuntosPorPago()
+      +aplicarCanjeAPuntosDisponibles()
+      +puntosAaDolares()
+      +reversalDePuntosSiCancelada()
+    }
+    class WhatsApp {
+      +construirEnlaceWhatsApp()
+    }
+    class MiniProfile
+    class MisPuntosView
+    class B2BPortalView
+    class RegistroView
+    class GuiaLocalView
+    class ExtrasSelector
+    class ImageCarousel
+    class QrReservation
+    class SpecsViewer
+
+    App --> InteractivePrototype
+    InteractivePrototype --> SupabaseClient
+    InteractivePrototype --> BookingRules
+    InteractivePrototype --> Points
+    InteractivePrototype --> WhatsApp
+    InteractivePrototype --> MiniProfile
+    InteractivePrototype --> MisPuntosView
+    InteractivePrototype --> B2BPortalView
+    InteractivePrototype --> RegistroView
+    InteractivePrototype --> GuiaLocalView
+    InteractivePrototype --> ExtrasSelector
+    InteractivePrototype --> ImageCarousel
+    InteractivePrototype --> QrReservation
+    SpecsViewer ..> InteractivePrototype : disponible pero no referenciado en el flujo principal

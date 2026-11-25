@@ -1,0 +1,88 @@
+%% Diagrama de clases de dominio — basado en src/types.ts
+classDiagram
+    class Booking {
+      +id: string
+      +clienteId?: string
+      +userId?: string
+      +nombreCliente: string
+      +telefonoCliente: string
+      +emailCliente?: string
+      +tourId: string
+      +fechaTour: string
+      +horaSalida: string
+      +cantidadAdultos: number
+      +cantidadNinos: number
+      +costoTotal: number
+      +abono: number
+      +saldoPendiente: number
+      +estado: BookingStatus
+      +metodoPago: PaymentMethod
+      +comprobanteUrl?: string
+      +pagos?: Pago[]
+      +lanchaId?: string
+      +guiaId?: string
+      +puntosUsados?: number
+      +puntosGanados?: number
+      +partnerId?: string
+    }
+    class Tour {
+      +id: string
+      +nombre: string
+      +descripcion: string
+      +duracion: string
+      +precioAdulto: number
+      +precioNino: number
+      +capacidadMax: number
+      +imagen: string
+      +imagenes?: string[]
+      +incluye?: string[]
+      +estadoPublicacion?: TourPublicationStatus
+    }
+    class Profile {
+      +id: string
+      +email: string
+      +rol: UserRole
+      +puntosTotales: number
+      +debeCambiarContrasena?: boolean
+    }
+    class Pago {
+      +id: string
+      +fecha: string
+      +monto: number
+      +metodo: PaymentMethod
+      +estado: pendiente|aprobado|rechazado
+      +comprobanteUrl?: string
+    }
+    class Lancha {
+      +id: string
+      +nombre: string
+      +capacidadMax: number
+      +estado: disponible|mantenimiento
+    }
+    class Guia {
+      +id: string
+      +nombre: string
+      +estado: disponible|ocupado
+    }
+    class Partner {
+      +id: string
+      +nombre: string
+      +tipoIncentivo: string
+      +valorIncentivo: number
+    }
+    class LoyaltyTransaction {
+      +id: string
+      +userId: string
+      +bookingId: string
+      +puntos: number
+      +tipo: acumulado|canjeado|reverso|ajuste
+    }
+
+    Booking "*" --> "1" Tour : tourId (lógico)
+    Booking "*" --> "0..1" Lancha : lanchaId (lógico)
+    Booking "*" --> "0..1" Guia : guiaId (lógico)
+    Booking "*" --> "0..1" Profile : userId (FK)
+    Booking "*" --> "0..1" Partner : partnerId (FK)
+    Booking "1" *-- "0..*" Pago : pagos JSONB
+    Profile "1" --> "0..*" LoyaltyTransaction : user_id
+    Booking "1" --> "0..*" LoyaltyTransaction : booking_id

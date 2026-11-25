@@ -1,0 +1,20 @@
+%% Modelo de análisis del negocio actualizado
+flowchart LR
+    T["Turista / Cliente"] -->|crea| R["Reserva"]
+    T -->|adjunta| C["Comprobante de pago"]
+    C -->|valida| R
+    O["Operador"] -->|registra / valida| R
+    A["Administrador"] -->|gestiona| TO["Tour"]
+    A -->|gestiona| BO["Lancha"]
+    A -->|gestiona| GU["Guía / Capitán"]
+    BO -->|ejecuta| TO
+    GU -->|opera| BO
+    R -->|incluye| TO
+    R -->|usa| BO
+    R -->|genera| F["Factura"]
+    O -->|emite| F
+    T -->|descarga| F
+    A -->|consulta| RE["Reportes"]
+    R -->|alimenta| RE
+    AL["Aliado / Hotel"] -->|crea reserva B2B| R
+    R -->|acumula/canjea| PT["Puntos de fidelización"]

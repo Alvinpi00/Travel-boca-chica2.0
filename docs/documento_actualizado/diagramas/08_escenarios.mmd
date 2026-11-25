@@ -1,0 +1,33 @@
+%% Escenarios representativos y su traza entre vistas 4+1
+flowchart LR
+    subgraph E1["Escenario 1 — Reserva pública"]
+      E1U["Caso de uso: turista solicita reserva"]
+      E1L["Lógica: InteractivePrototype + bookingRules"]
+      E1P["Procesos: upload → INSERT → pendiente_validacion"]
+      E1D["Despliegue: Vercel → Supabase/Storage"]
+    end
+    E1U --> E1L --> E1P --> E1D
+
+    subgraph E2["Escenario 2 — Aprobación administrativa"]
+      E2U["Caso de uso: admin valida comprobante"]
+      E2L["Lógica: validación + puntos + PDF/WhatsApp"]
+      E2P["Procesos: SELECT → UPDATE → wa.me"]
+      E2D["Despliegue: Supabase Auth/DB + WhatsApp externo"]
+    end
+    E2U --> E2L --> E2P --> E2D
+
+    subgraph E3["Escenario 3 — Recuperación de contraseña"]
+      E3U["Caso de uso: usuario recupera acceso"]
+      E3L["Lógica: resetPasswordForEmail + updateUser"]
+      E3P["Procesos: correo → enlace → nueva contraseña"]
+      E3D["Despliegue: Supabase Auth + Gmail SMTP + Vercel"]
+    end
+    E3U --> E3L --> E3P --> E3D
+
+    subgraph E4["Escenario 4 — Aliado crea reserva B2B"]
+      E4U["Caso de uso: aliado registra huésped"]
+      E4L["Lógica: B2BPortalView + handleCrearReservaB2B"]
+      E4P["Procesos: INSERT estado pendiente_cotizacion"]
+      E4D["Despliegue: Supabase bookings + partners"]
+    end
+    E4U --> E4L --> E4P --> E4D

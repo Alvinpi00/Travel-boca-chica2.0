@@ -1,0 +1,111 @@
+%% Modelo entidad-relación basado en esquema vivo + migraciones SQL
+%% Evidencia: supabase/*.sql y consulta information_schema ejecutada en el proyecto real
+erDiagram
+    PROFILES ||--o{ BOOKINGS : "user_id (FK agregada en schema.sql)"
+    PROFILES ||--o{ LOYALTY_TRANSACTIONS : "user_id (FK)"
+    PROFILES |o--o{ PARTNERS : "partner_id (FK)"
+    BOOKINGS ||--o{ LOYALTY_TRANSACTIONS : "booking_id (FK)"
+    CLIENTS ||--o{ BOOKINGS : "client_id (relación lógica; FK no verificada en vivo)"
+    TOURS ||--o{ BOOKINGS : "tour_id (relación lógica; sin FK en esquema vivo)"
+    BOATS ||--o{ BOOKINGS : "lancha_id (relación lógica; sin FK en esquema vivo)"
+    GUIDES ||--o{ BOOKINGS : "guia_id (relación lógica; sin FK en esquema vivo)"
+    PROFILES ||--o{ TOURS : "propuesto_por / revisado_por (FK)"
+    PROFILES ||--o{ TOUR_EXTRAS : "sin FK directa; catálogo"
+    PROFILES ||--o{ ISLANDS : "sin FK directa; catálogo"
+
+    PROFILES {
+      uuid id PK
+      text email
+      text rol
+      boolean activo
+      integer puntos_totales
+      boolean debe_cambiar_contrasena
+    }
+    CLIENTS {
+      bigint id PK
+      text nombre
+      text telefono
+      text email
+      timestamp created_at
+    }
+    TOURS {
+      text id PK
+      text nombre
+      numeric precio_adulto
+      numeric precio_nino
+      integer capacidad_maxima
+      text estado_publicacion
+      text motivo_rechazo
+      uuid propuesto_por FK
+      uuid revisado_por FK
+    }
+    BOATS {
+      text id PK
+      text nombre
+      integer capacidad
+      text estado
+    }
+    GUIDES {
+      text id PK
+      text nombre
+      text estado
+    }
+    BOOKINGS {
+      text id PK
+      bigint client_id
+      text tour_id
+      text fecha_tour
+      text hora_salida
+      integer cantidad_adultos
+      integer cantidad_ninos
+      numeric costo_total
+      numeric abono
+      numeric saldo_pendiente
+      text estado
+      text metodo_pago
+      text comprobante_url
+      text comprobante_nombre
+      text comprobante_tipo
+      jsonb pagos
+      text lancha_id
+      text guia_id
+      integer puntos_usados
+      integer puntos_ganados
+      numeric descuento_puntos
+      uuid user_id FK
+      uuid partner_id FK
+    }
+    LOYALTY_TRANSACTIONS {
+      uuid id PK
+      uuid user_id FK
+      text booking_id FK
+      integer puntos
+      text tipo
+      text descripcion
+    }
+    PARTNERS {
+      uuid id PK
+      text nombre
+      text codigo_ref
+      text tipo_incentivo
+      numeric valor_incentivo
+    }
+    ISLANDS {
+      text id PK
+      text nombre
+      text zona
+      numeric recargo_ruta
+    }
+    TOUR_EXTRAS {
+      text id PK
+      text nombre
+      numeric precio
+      text tipo_cobro
+    }
+    LOCAL_RECOMMENDATIONS {
+      text id PK
+      text tipo
+      text nombre
+      text zona
+      text whatsapp
+    }

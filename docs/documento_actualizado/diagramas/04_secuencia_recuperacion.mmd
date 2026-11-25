@@ -1,0 +1,33 @@
+%% Secuencia real: recuperación de contraseña
+%% Evidencia: InteractivePrototype.tsx:3830-3860 (detección link), 4590-4775 (enviar/cambiar)
+sequenceDiagram
+    participant U as Usuario
+    participant UI as App / Portal
+    participant AUTH as Supabase Auth
+    participant SMTP as Gmail SMTP
+    participant MAIL as Correo
+    participant DB as public.profiles
+
+    U->>UI: Iniciar sesión → ¿Olvidaste tu contraseña?
+    U->>UI: Ingresa correo
+    UI->>AUTH: resetPasswordForEmail(email, redirectTo=origin)
+    AUTH->>SMTP: Envía correo de recuperación
+    SMTP->>MAIL: Entrega enlace
+    MAIL-->>U: Enlace "Reset your password"
+    U->>UI: Abre enlace
+    UI->>UI: Detecta hash type=recovery o ?code=
+    alt PKCE ?code=
+      UI->>AUTH: exchangeCodeForSession(code)
+    end
+    UI->>UI: Abre portal en paso new_password + scroll
+    U->>UI: Nueva contraseña / confirmación
+    UI->>AUTH: updateUser({ password })
+    AUTH-->>UI: ok
+    opt Cuenta con contraseña temporal
+      UI->>DB: UPDATE debe_cambiar_contrasena=false
+      UI->>UI: setPersona(rol) y entra al panel
+    end
+    opt Recuperación normal
+      UI->>AUTH: signOut()
+      UI-->>U: "Inicia sesión con tu nueva contraseña"
+    end
