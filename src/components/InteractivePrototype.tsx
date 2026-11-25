@@ -420,11 +420,11 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           setGuides(mappedGuides);
         }
 
-        // 4. Sync & Seed CLIENTS
+        // 4. Sync & Seed CLIENTS (el visitante anónimo no tiene SELECT tras el endurecimiento RLS)
         const { data: dbClients, error: clientsErr } = await supabase.from('clients').select('*');
-        if (clientsErr) throw clientsErr;
+        if (clientsErr && !String(clientsErr.message || '').includes('permission denied')) throw clientsErr;
 
-        if (!dbClients || dbClients.length === 0) {
+        if (!clientsErr && (!dbClients || dbClients.length === 0)) {
           const seedPayload = MOCK_CLIENTS.map(c => ({
             nombre: c.nombre,
             telefono: c.telefono,
@@ -432,7 +432,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           }));
           const { error: insertErr } = await supabase.from('clients').insert(seedPayload);
           if (insertErr) throw insertErr;
-        } else {
+        } else if (!clientsErr && dbClients && dbClients.length > 0) {
           const mappedClients: Client[] = dbClients.map((c: any) => ({
             id: c.id,
             nombre: c.nombre,
@@ -444,11 +444,11 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           setClients(mappedClients);
         }
 
-        // 5. Sync BOOKINGS
+        // 5. Sync BOOKINGS (solo el personal autenticado puede leerlos)
         const { data: dbBookings, error: bookingsErr } = await supabase.from('bookings').select('*');
-        if (bookingsErr) throw bookingsErr;
+        if (bookingsErr && !String(bookingsErr.message || '').includes('permission denied')) throw bookingsErr;
 
-        if (dbBookings) {
+        if (!bookingsErr && dbBookings) {
           const mappedBookings: Booking[] = dbBookings.map((b: any) => ({
             id: b.id,
             clienteId: b.client_id || undefined,
