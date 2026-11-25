@@ -1,0 +1,62 @@
+%% Vista de casos de uso — sistema REAL (según código actual)
+%% Evidencia: src/components/InteractivePrototype.tsx:4450-4520, 5107-5130, 6498-6610, 7982-8080
+flowchart LR
+    subgraph Actores
+      TURISTA["Turista / visitante<br/>(cliente_invitado)"]
+      CLIENTE["Cliente registrado<br/>(cliente)"]
+      OPERADOR["Operador<br/>(operador)"]
+      ADMIN["Administrador<br/>(administrador)"]
+      ALIADO["Aliado / hotel<br/>(aliado)"]
+    end
+
+    subgraph PortalPublico["Portal público"]
+      UC01["Explorar tours y ver ficha"]
+      UC02["Solicitar reserva con comprobante"]
+      UC03["Consultar reserva por código + teléfono"]
+      UC04["Ver factura / QR / PDF"]
+      UC05["Registrarse"]
+      UC06["Iniciar sesión"]
+      UC07["Recuperar contraseña por enlace"]
+      UC08["Ver Mis Puntos y viajes"]
+    end
+
+    subgraph Backoffice["Back office"]
+      UC10["Registrar reserva manual"]
+      UC11["Validar comprobantes"]
+      UC12["Confirmar y asignar lancha/guía"]
+      UC13["Gestionar clientes y agenda"]
+      UC14["Proponer paquetes (operador)"]
+      UC15["Publicar / rechazar paquetes (admin)"]
+      UC16["Gestionar lanchas y guías"]
+      UC17["Ver reportes"]
+      UC18["Crear personal con contraseña temporal"]
+      UC19["Portal B2B: reservar huésped"]
+    end
+
+    TURISTA --> UC01
+    TURISTA --> UC02
+    TURISTA --> UC03
+    TURISTA --> UC04
+    TURISTA --> UC05
+    TURISTA --> UC06
+    TURISTA --> UC07
+
+    CLIENTE --> UC02
+    CLIENTE --> UC03
+    CLIENTE --> UC08
+
+    OPERADOR --> UC10
+    OPERADOR --> UC11
+    OPERADOR --> UC12
+    OPERADOR --> UC13
+    OPERADOR --> UC14
+
+    ADMIN --> UC11
+    ADMIN --> UC12
+    ADMIN --> UC13
+    ADMIN --> UC15
+    ADMIN --> UC16
+    ADMIN --> UC17
+    ADMIN --> UC18
+
+    ALIADO --> UC19

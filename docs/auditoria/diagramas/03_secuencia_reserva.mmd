@@ -1,0 +1,32 @@
+%% Secuencia real: reserva pública con comprobante y aprobación
+%% Evidencia: InteractivePrototype.tsx:723-777 (upload), 782-880 (submit), 3124-3370 (validación)
+sequenceDiagram
+    participant C as Turista/Cliente
+    participant UI as InteractivePrototype
+    participant R as bookingRules
+    participant S as Supabase
+    participant ST as Storage comprobantes
+    participant A as Administrador/Operador
+    participant W as WhatsApp wa.me
+
+    C->>UI: Elige tour, fecha, hora, pasajeros
+    UI->>R: calcularCupos(bookings, tour, fecha, hora, ...)
+    R-->>UI: disponibles / suficiente
+    C->>UI: Selecciona Yappy/ACH/PayPal y adjunta archivo
+    UI->>R: validarComprobante(file)
+    R-->>UI: ok
+    UI->>ST: upload(path, file)
+    ST-->>UI: publicUrl (o fallback dataURL si falla)
+    C->>UI: Submit
+    UI->>S: INSERT bookings (estado=pendiente_validacion, comprobante_url...)
+    S-->>UI: fila creada
+    UI-->>C: Factura única + QR + estado "En espera de aprobación"
+
+    A->>UI: Abre Validación de comprobantes
+    UI->>S: SELECT bookings WHERE estado=pendiente_validacion
+    S-->>UI: reservas
+    A->>UI: Revisa comprobante, asigna lancha y guía
+    UI->>S: UPDATE bookings (confirmada, abono, saldo, lancha_id, guia_id)
+    UI->>S: UPDATE/INSERT loyalty_transactions y profiles
+    UI->>W: window.open(wa.me con resumen/factura)
+    W-->>C: Mensaje listo para enviar

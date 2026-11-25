@@ -1,0 +1,25 @@
+%% Vista de despliegue real
+%% Evidencia: package.json scripts, vite.config.ts, index.html, src/lib/supabase.ts, Vercel project
+flowchart TB
+    DISP["Dispositivo cliente<br/>móvil / tablet / escritorio"] --> NAV["Navegador moderno"]
+    NAV --> VERCEL["Vercel<br/>travel-boca-chica2-0<br/>rama main"]
+    VERCEL --> SPA["SPA React 19 + Vite 6<br/>Tailwind CSS 4"]
+
+    SPA --> API
+    SPA --> AUTHCH
+    SPA --> STORAGE
+
+    subgraph SUPA["Supabase project jjtmlehjfnryxmloqfhp"]
+      API["PostgREST /rest/v1"]
+      AUTHCH["Supabase Auth /auth/v1"]
+      STORAGE["Storage bucket comprobantes (privado)"]
+      PG[("PostgreSQL")]
+      API --> PG
+      AUTHCH --> PG
+      STORAGE --> PG
+    end
+
+    AUTHCH --> SMTP["Gmail SMTP<br/>smtp.gmail.com:465"]
+    SMTP --> MAIL["Correo del cliente"]
+    SPA --> WA["WhatsApp wa.me (enlace, no API)"]
+    SPA --> IG["Instagram / TikTok (enlaces externos)"]
