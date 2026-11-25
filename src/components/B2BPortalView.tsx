@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Landmark, Calendar, Download, FileCheck, MapPin, ShieldAlert } from 'lucide-react';
+import { Landmark, Calendar, Download, FileCheck, MapPin, ShieldAlert, Upload, Wallet } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Booking, Partner, Profile, Tour } from '../types';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
@@ -10,6 +10,7 @@ interface B2BPortalViewProps {
   misReservas: Booking[];
   tours: Tour[];
   onCrearReserva: (reserva: Partial<Booking>) => void;
+  onRegistrarPago: (bookingId: string, monto: number, archivo?: File) => void;
   onRefresh: () => void;
   cargando: boolean;
 }
@@ -56,10 +57,14 @@ export default function B2BPortalView({
   misReservas,
   tours,
   onCrearReserva,
+  onRegistrarPago,
   onRefresh,
   cargando,
 }: B2BPortalViewProps) {
   const [form, setForm] = useState(FORM);
+  const [pagoReservaId, setPagoReservaId] = useState('');
+  const [pagoMonto, setPagoMonto] = useState('');
+  const [pagoArchivo, setPagoArchivo] = useState<File | undefined>();
 
   const partner = useMemo(() => {
     if (!profile?.partnerId) return null;
@@ -122,6 +127,31 @@ export default function B2BPortalView({
       </div>
 
       {/* Crear Reserva (restringido a swagger). Restrinjimos comprobante a Yappy */}
+
+      {/* Deuda del aliado */}
+      <div className="bg-white border border-indigo-100 rounded-2xl p-5 shadow-sm">
+        <div className="flex items-center gap-2 mb-3">
+          <Wallet size={18} className="text-indigo-600" />
+          <h4 className="font-bold text-slate-900 text-sm">Mi deuda con Travel Boca Chica</h4>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total facturado</div>
+            <div className="font-mono text-xl font-bold text-slate-900">${misReservas.reduce((s, b) => s + (b.costoTotal || 0), 0).toFixed(2)}</div>
+          </div>
+          <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Abonado</div>
+            <div className="font-mono text-xl font-bold text-emerald-700">${misReservas.reduce((s, b) => s + (b.abono || 0), 0).toFixed(2)}</div>
+          </div>
+          <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Saldo pendiente</div>
+            <div className="font-mono text-xl font-bold text-indigo-700">${misReservas.reduce((s, b) => s + (b.saldoPendiente || 0), 0).toFixed(2)}</div>
+          </div>
+        </div>
+        <p className="text-[10px] text-slate-500 mt-3 leading-relaxed">
+          Puedes abonar por reserva con transferencia, Yappy o efectivo. El comprobante queda en revisión del operador.
+        </p>
+      </div>
 
       {/* Formulario de reserva rápida */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
@@ -270,8 +300,19 @@ export default function B2BPortalView({
                   <div className="text-[10px] text-slate-400 mt-0.5">
                     {b.fechaTour} · {b.cantidadAdultos} ad / {b.cantidadNinos} ni · {b.nombreCliente}
                   </div>
+                  <div className="text-[10px] font-mono text-slate-600 mt-1">
+                    Total ${(b.costoTotal || 0).toFixed(2)} · Abonado ${(b.abono || 0).toFixed(2)} · <strong className="text-indigo-700">Saldo ${(b.saldoPendiente || 0).toFixed(2)}</strong>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                  {(b.saldoPendiente || 0) > 0 && (
+                    <button
+                      onClick={() => { setPagoReservaId(b.id); setPagoMonto(String(b.saldoPendiente || 0)); setPagoArchivo(undefined); }}
+                      className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                    >
+                      Pagar
+                    </button>
+                  )}
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                     b.estado === 'confirmada'
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
@@ -308,6 +349,63 @@ export default function B2BPortalView({
           Actualizar lista
         </button>
       </div>
+
+      {pagoReservaId && (
+        <div className="bg-indigo-50/60 border border-indigo-200 rounded-2xl p-5 shadow-sm flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Upload size={16} className="text-indigo-600" />
+              <h4 className="font-bold text-slate-900 text-sm">Registrar abono — {pagoReservaId}</h4>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setPagoReservaId(''); setPagoArchivo(undefined); }}
+              className="text-[10px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Monto a abonar ($)</label>
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                value={pagoMonto}
+                onChange={(e) => setPagoMonto(e.target.value)}
+                className="w-full bg-white border border-slate-200 p-2.5 rounded-lg text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Comprobante de pago</label>
+              <label className="relative flex items-center gap-2 bg-white border border-dashed border-indigo-300 p-2.5 rounded-lg cursor-pointer hover:border-indigo-500">
+                <Upload size={14} className="text-indigo-500" />
+                <span className="text-[11px] text-slate-600 truncate">{pagoArchivo?.name || 'JPG, PNG o PDF · máx. 5 MB'}</span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  onChange={(e) => setPagoArchivo(e.target.files?.[0])}
+                  className="sr-only"
+                  id="b2b-payment-receipt"
+                />
+              </label>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!pagoArchivo || Number(pagoMonto) <= 0}
+            onClick={() => {
+              onRegistrarPago(pagoReservaId, Number(pagoMonto), pagoArchivo);
+              setPagoReservaId('');
+              setPagoArchivo(undefined);
+            }}
+            className="self-start px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+          >
+            Enviar comprobante para validación
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center gap-2 text-[10px] text-slate-400 uppercase font-bold">
         <Calendar size={12} /> Restringido a: reservas directas · punto estándar · sin reportes financieros

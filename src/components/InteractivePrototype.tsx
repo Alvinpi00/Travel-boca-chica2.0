@@ -30,7 +30,7 @@ import {
   Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
   Database, Copy, X, Server, HelpCircle, Check, WifiOff, ChevronDown, Download,
   PlusCircle, XCircle, Home, Store, Crown, MapPinned, UserCog, Instagram, ArrowRight,
-  EyeOff
+  EyeOff, Wallet
 } from 'lucide-react';
 
 interface InteractivePrototypeProps {
@@ -3778,6 +3778,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   };
 
   const handleCrearReservaB2B = async (res: Partial<Booking>) => {
+    const tourSel = tours.find(t => t.id === res.tourId);
+    const adultos = Number(res.cantidadAdultos) || 0;
+    const ninos = Number(res.cantidadNinos) || 0;
+    const total = (adultos * (tourSel?.precioAdulto || 0)) + (ninos * (tourSel?.precioNino || 0));
     const nuevoId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
     const b2b: Booking = {
       id: nuevoId,
@@ -3786,11 +3790,11 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       tourId: res.tourId || '',
       fechaTour: res.fechaTour || '',
       horaSalida: res.horaSalida || '',
-      cantidadAdultos: res.cantidadAdultos || 0,
-      cantidadNinos: res.cantidadNinos || 0,
-      costoTotal: res.costoTotal || 0,
+      cantidadAdultos: adultos,
+      cantidadNinos: ninos,
+      costoTotal: total,
       abono: 0,
-      saldoPendiente: res.costoTotal || 0,
+      saldoPendiente: total,
       estado: 'pendiente_cotizacion',
       metodoPago: 'Efectivo',
       partnerId: profile?.partnerId,
@@ -3811,6 +3815,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           cantidad_adultos: b2b.cantidadAdultos,
           cantidad_ninos: b2b.cantidadNinos,
           costo_total: b2b.costoTotal,
+          abono: 0,
+          saldo_pendiente: b2b.saldoPendiente,
           estado: 'pendiente_cotizacion',
           metodo_pago: 'Efectivo',
           partner_id: b2b.partnerId || null,
@@ -3820,7 +3826,99 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         console.warn('Error insertando reserva B2B en Supabase', e);
       }
     }
-    showToast(`Reserva del Hotel ${profile?.nombre || 'Aliado'} creada (${nuevoId}). Se está enviando a revisión del operador.`, 'success');
+    showToast(`Reserva del Hotel ${profile?.nombre || 'Aliado'} creada (${nuevoId}). Pendiente de cotización por el operador.`, 'success');
+  };
+
+  // El operador aprueba la cotización y habilita el pago por parte del aliado
+  const handleAprobarCotizacion = async (bookingId: string) => {
+    if (!['administrador', 'operador'].includes(persona)) {
+      showToast('Solo el equipo operativo puede aprobar cotizaciones.', 'error');
+      return;
+    }
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('bookings')
+        .update({ estado: 'pendiente_pago' })
+        .eq('id', bookingId);
+      if (error) {
+        showToast('No se pudo actualizar la cotización en Supabase.', 'error');
+        return;
+      }
+    }
+    setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, estado: 'pendiente_pago' } : b));
+    showToast(`Cotización ${bookingId} aprobada. El aliado ya puede subir su comprobante.`, 'success');
+  };
+
+  // Pago parcial o total de una reserva de aliado
+  const handlePagarReservaAliado = async (bookingId: string, monto: number, archivo?: File) => {
+    const booking = bookings.find(b => b.id === bookingId);
+    if (!booking || !profile) return;
+    if (monto <= 0 || !archivo) {
+      showToast('Indica un monto y selecciona el comprobante.', 'error');
+      return;
+    }
+    const validacion = validarComprobante(archivo);
+    if (!validacion.ok) {
+      showToast(validacion.mensaje || 'Comprobante no válido.', 'error');
+      return;
+    }
+
+    let url = '';
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const path = `aliado-${Date.now()}-${archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const { error } = await supabase.storage.from('comprobantes').upload(path, archivo, { upsert: true, contentType: archivo.type || undefined });
+        if (error) throw error;
+        url = supabase.storage.from('comprobantes').getPublicUrl(path).data.publicUrl;
+      } catch (err) {
+        console.warn('Storage no disponible; se guarda el comprobante en la reserva:', err);
+      }
+    }
+    if (!url) {
+      url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+        reader.readAsDataURL(archivo);
+      });
+    }
+
+    const abono = Math.min(booking.costoTotal, (booking.abono || 0) + monto);
+    const saldo = Math.max(0, booking.costoTotal - abono);
+    const estado: BookingStatus = 'pendiente_validacion';
+    const pago: Pago = {
+      id: 'pago-' + Math.floor(1000 + Math.random() * 9000),
+      fecha: new Date().toISOString(),
+      monto,
+      metodo: 'Efectivo',
+      comprobanteUrl: url,
+      comprobanteName: archivo.name,
+      comprobanteType: archivo.type || 'application/octet-stream',
+      estado: 'pendiente',
+      comentarios: `Abono registrado por aliado ${profile.nombre || profile.email}. Saldo posterior: $${saldo.toFixed(2)}`,
+    };
+    const pagos = [...(booking.pagos || []), pago];
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('bookings').update({
+        abono,
+        saldo_pendiente: saldo,
+        estado,
+        pagos: JSON.stringify(pagos),
+        comprobante_url: url,
+        comprobante_nombre: archivo.name,
+      }).eq('id', bookingId);
+      if (error) {
+        showToast('No se pudo guardar el pago en Supabase.', 'error');
+        return;
+      }
+    }
+
+    setBookings(prev => prev.map(b => b.id === bookingId
+      ? { ...b, abono, saldoPendiente: saldo, estado, pagos, comprobanteUrl: url, comprobanteName: archivo.name }
+      : b
+    ));
+    showToast(`Abono de $${monto.toFixed(2)} registrado. Saldo pendiente: $${saldo.toFixed(2)}.`, 'success');
   };
 
 
@@ -6509,6 +6607,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
             )}
             tours={tours}
             onCrearReserva={handleCrearReservaB2B}
+            onRegistrarPago={handlePagarReservaAliado}
             onRefresh={cargarDatosAliados}
             cargando={cargandoDatos}
           />
@@ -7627,6 +7726,27 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <FileCheck className="text-amber-500" size={16} />
                     Módulo de Auditoría y Validación de Transferencias (Operador)
                   </h4>
+
+                  {bookings.some(b => b.estado === 'pendiente_cotizacion') && (
+                    <div className="mb-5 border border-amber-200 bg-amber-50/60 rounded-xl p-3 flex flex-col gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-amber-900">Cotizaciones de aliados pendientes</span>
+                      {bookings.filter(b => b.estado === 'pendiente_cotizacion').map(b => (
+                        <div key={b.id} className="bg-white border border-amber-100 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-xs text-slate-800">{b.id} · {b.nombreCliente}</div>
+                            <div className="text-[10px] text-slate-500">{b.fechaTour} · ${b.costoTotal.toFixed(2)} · {partners.find(p => p.id === b.partnerId)?.nombre || 'Aliado'}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleAprobarCotizacion(b.id)}
+                            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Aprobar cotización
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   
                   {bookings.filter(b => b.estado === 'pendiente_validacion').length === 0 ? (
                     <div className="text-center py-12 text-slate-400 text-sm">
@@ -8130,6 +8250,28 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Total Reservas Activas</span>
                     <span className="text-2xl font-black text-slate-900 block mt-1">{stats.totalReservations}</span>
                   </div>
+                </div>
+
+                {/* Deuda consolidada de aliados */}
+                <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                      <Wallet size={15} className="text-indigo-600" /> Cuentas por cobrar de aliados
+                    </h4>
+                    <span className="font-mono text-xs font-bold text-indigo-700">
+                      ${bookings.filter(b => b.partnerId && b.estado !== 'cancelada').reduce((s, b) => s + (b.saldoPendiente || 0), 0).toFixed(2)}
+                    </span>
+                  </div>
+                  {partners.map(p => {
+                    const reservasAliado = bookings.filter(b => b.partnerId === p.id && b.estado !== 'cancelada');
+                    const deuda = reservasAliado.reduce((s, b) => s + (b.saldoPendiente || 0), 0);
+                    return (
+                      <div key={p.id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2 text-xs">
+                        <span className="font-semibold text-slate-700 truncate">{p.nombre}</span>
+                        <span className="font-mono font-bold text-slate-900">${deuda.toFixed(2)} <span className="text-[10px] font-sans font-normal text-slate-400">({reservasAliado.length} reservas)</span></span>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Dashboard logs queue */}
