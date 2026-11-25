@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { jsPDF } from 'jspdf';
 import { 
   Tour, Lancha, Guia, Booking, BookingStatus, Client, Pago, SelectedExtra, Profile, 
   LoyaltyTransaction, Island, TourExtra, LocalRecommendation, Partner, PaymentMethod,
@@ -689,7 +688,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setBookingReceiptUploading(true);
     try {
       let url = '';
-      if (isSupabaseConfigured && supabase) {
+      if (isSupabaseConfigured && supabase && localStorage.getItem('tbc_storage_missing') !== '1') {
         try {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
           const path = `${Date.now()}-${safeName}`;
@@ -700,6 +699,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           const { data } = supabase.storage.from('comprobantes').getPublicUrl(path);
           url = data.publicUrl;
         } catch (storageErr) {
+          localStorage.setItem('tbc_storage_missing', '1');
           console.warn('Storage no disponible, se guarda el comprobante en la reserva:', storageErr);
         }
       }
@@ -999,7 +999,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
     try {
       let url = '';
-      if (isSupabaseConfigured && supabase) {
+      if (isSupabaseConfigured && supabase && localStorage.getItem('tbc_storage_missing') !== '1') {
         try {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
           const path = `reintento-${Date.now()}-${safeName}`;
@@ -1008,6 +1008,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           const { data } = supabase.storage.from('comprobantes').getPublicUrl(path);
           url = data.publicUrl;
         } catch (storageErr) {
+          localStorage.setItem('tbc_storage_missing', '1');
           console.warn('Storage no disponible, se guarda el comprobante en la reserva:', storageErr);
         }
       }
@@ -2606,7 +2607,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   });
 
   // Client-side PDF Invoice Generator using jsPDF
-  const generateInvoicePDF = (booking: Booking, autoDownload = true): jsPDF => {
+  const generateInvoicePDF = async (booking: Booking, autoDownload = true): Promise<void> => {
+    // jsPDF se carga solo cuando el usuario descarga una factura (~350 KB menos en el bundle inicial)
+    const { jsPDF } = await import('jspdf');
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
@@ -2793,8 +2796,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (autoDownload) {
       doc.save(`Factura_Boca_Chica_FAC-${booking.id}.pdf`);
     }
-
-    return doc;
   };
 
   // Setup validation state when a booking is selected
@@ -3952,15 +3953,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     id="client-subtab-catalog"
                   >Tours</button>
                   <button
-                    onClick={() => { setClientSubTab('catalog'); closeLoginPortal(); }}
-                    className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
-                      clientSubTab === 'catalog' && !showLoginPortal
-                        ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-sky-300'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                    id="client-subtab-form"
-                  >Reservar</button>
-                  <button
                     onClick={() => { setClientSubTab('track'); closeLoginPortal(); }}
                     className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
                       clientSubTab === 'track' && !showLoginPortal
@@ -4000,7 +3992,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   {[
                     { label: 'Inicio', action: () => { setClientSubTab('about'); closeLoginPortal(); }, active: clientSubTab === 'about' && !showLoginPortal },
                     { label: 'Tours', action: () => { setClientSubTab('catalog'); closeLoginPortal(); }, active: clientSubTab === 'catalog' && !showLoginPortal },
-                    { label: 'Reservar', action: () => { setClientSubTab('catalog'); closeLoginPortal(); }, active: false },
                     { label: 'Consultar Reserva', action: () => { setClientSubTab('track'); closeLoginPortal(); }, active: clientSubTab === 'track' && !showLoginPortal },
                     { label: 'Guía Local', action: () => { setClientSubTab('guia_local'); closeLoginPortal(); }, active: clientSubTab === 'guia_local' && !showLoginPortal },
                     { label: 'Iniciar Sesión', action: openLoginPortal, active: showLoginPortal },
@@ -4595,7 +4586,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
               />
             )}
                 {clientSubTab === 'about' && (
-                  <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white">
+                  <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white animate-fade-in">
 
                     {/* ══════════ HERO INMERSIVO A SANGRE ══════════ */}
                     <section className="relative h-[80vh] min-h-[600px] max-h-[860px] overflow-hidden bg-ink-900">
@@ -4642,7 +4633,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ BIENVENIDA EDITORIAL ══════════ */}
-                    <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center w-full">
+                    <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center w-full">
                       <div className="relative h-[380px] sm:h-[480px]">
                         <img
                           src="/ig/ig4.jpg"
@@ -4685,7 +4676,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ PAQUETES DESTACADOS ══════════ */}
-                    <section className="bg-sky-50/70 border-y border-sky-100/70">
+                    <section data-reveal className="bg-sky-50/70 border-y border-sky-100/70">
                       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-9">
                           <div>
@@ -4738,7 +4729,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ POR QUÉ NOSOTROS (DARK) ══════════ */}
-                    <section className="relative bg-ink-900 text-white overflow-hidden tbc-noise">
+                    <section data-reveal className="relative bg-ink-900 text-white overflow-hidden tbc-noise">
                       <div className="absolute -top-28 right-0 w-[420px] h-[420px] rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
                       <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
@@ -4772,7 +4763,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ ISLAS ══════════ */}
-                    <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
+                    <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-9">
                         <div>
                           <span className="tbc-section-label">Dónde vamos</span>
@@ -4806,7 +4797,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ GUÍA LOCAL TEASER ══════════ */}
-                    <section className="max-w-7xl mx-auto px-5 sm:px-8 pb-16 sm:pb-20 w-full">
+                    <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 pb-16 sm:pb-20 w-full">
                       <div className="grid lg:grid-cols-2 rounded-[32px] overflow-hidden bg-white border border-slate-100 shadow-[0_30px_70px_-40px_rgba(13,48,52,0.45)]">
                         <div className="relative min-h-[300px] lg:min-h-[360px]">
                           <img src="/ig/ig4.jpg" alt="Alojamiento en Boca Chica" className="absolute inset-0 w-full h-full object-cover" referrerPolicy="no-referrer" />
@@ -4830,7 +4821,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ INSTAGRAM (DARK) ══════════ */}
-                    <section className="bg-ink-900 text-white">
+                    <section data-reveal className="bg-ink-900 text-white">
                       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
                           <div>
@@ -4874,7 +4865,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </section>
 
                     {/* ══════════ CTA FINAL ══════════ */}
-                    <section className="relative bg-sky-600 overflow-hidden">
+                    <section data-reveal className="relative bg-sky-600 overflow-hidden">
                       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-14 sm:py-16 w-full flex flex-col lg:flex-row lg:items-center justify-between gap-7">
                         <div>
                           <span className="font-script text-sky-200 text-2xl sm:text-3xl leading-none">Tu próxima aventura empieza aquí</span>
@@ -4893,9 +4884,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 )}
 
                 {clientSubTab === 'catalog' && (
-                  <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white">
+                  <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white animate-fade-in">
                     {/* Portada editorial del catálogo */}
-                    <section className="relative h-[280px] sm:h-[340px] overflow-hidden bg-ink-900">
+                    <section data-reveal className="relative h-[280px] sm:h-[340px] overflow-hidden bg-ink-900">
                       <img
                         src="/ig/ig9.jpg"
                         alt="Lancha navegando el Golfo de Chiriquí"
@@ -4987,18 +4978,39 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 )}
 
             {clientSubTab === 'booking_form' && (
-              <div className="tbc-card p-6 sm:p-9 max-w-5xl mx-auto w-full">
+              <div className="tbc-card p-6 sm:p-9 max-w-5xl mx-auto w-full animate-fade-in">
                 <div className="mb-7 pb-6 border-b border-slate-100">
                   <span className="tbc-section-label">Reserva en línea</span>
                   <h4 className="font-display font-bold uppercase text-ink-900 text-3xl sm:text-4xl leading-[0.95] mt-4">
                     Reserva tu <span className="text-sky-600">excursión</span>
                   </h4>
-                  <p className="text-sm text-slate-500 mt-3 max-w-lg">Confirma tu cupo en minutos, sin crear una cuenta. Recibirás un código para dar seguimiento a tu reserva.</p>
+                  <p className="text-sm text-slate-500 mt-3 max-w-lg">Elige tu salida, realiza el pago y sube el comprobante. Tu reserva quedará en aprobación y te confirmaremos por WhatsApp.</p>
+                  <div className="flex flex-wrap items-center gap-2 mt-5">
+                    {[
+                      { n: '01', label: 'Tu salida' },
+                      { n: '02', label: 'Tus datos' },
+                      { n: '03', label: 'Pago y comprobante' },
+                    ].map((step, i) => {
+                      const pasoActual = bookingReceiptUrl ? 2 : (clientName.trim() && clientPhone.trim() ? 1 : 0);
+                      return (
+                        <div key={step.n} className="flex items-center gap-2">
+                          <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[10px] font-display font-bold uppercase tracking-[0.1em] ${i === pasoActual ? 'bg-ink-900 text-sky-300' : i < pasoActual ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-sky-50 text-sky-700 border border-sky-100'}`}>
+                            <span className="font-mono">{i < pasoActual ? '✓' : step.n}</span> {step.label}
+                          </span>
+                          {i < 2 && <span className="w-5 h-px bg-sky-200" />}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <form onSubmit={handleClientBookingSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-6">
                   {/* Left Column - Details */}
                   <div className="md:col-span-7 flex flex-col gap-4">
+                    <div className="flex items-center gap-3 pb-1">
+                      <span className="tbc-step-num">01</span>
+                      <span className="tbc-form-section-title">Elige tu salida</span>
+                    </div>
                     <div>
                       <label className="block text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5">Seleccionar Tour Turístico</label>
                       <select 
@@ -5042,12 +5054,20 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                     </div>
 
-                    <div className={`flex items-center gap-2 text-[11px] px-3 py-2 rounded-xl border ${availability.suficiente ? 'bg-emerald-50 border-emerald-100 text-emerald-800' : 'bg-rose-50 border-rose-100 text-rose-800'}`} id="client-form-availability">
-                      {availability.suficiente ? <CheckCircle2 size={14} className="shrink-0" /> : <AlertCircle size={14} className="shrink-0" />}
-                      <span>
-                        <strong>{availability.disponibles} cupos disponibles</strong> de {availability.capacidad} para el {selectedDate} a las {selectedTime}
-                        {!availability.suficiente && ' — reduce los pasajeros o elige otra salida'}
-                      </span>
+                    <div className={`rounded-2xl border px-4 py-3 flex flex-col gap-2 ${availability.suficiente ? 'bg-emerald-50 border-emerald-100 text-emerald-900' : 'bg-rose-50 border-rose-100 text-rose-900'}`} id="client-form-availability">
+                      <div className="flex items-center gap-2 text-[11px]">
+                        {availability.suficiente ? <CheckCircle2 size={15} className="shrink-0" /> : <AlertCircle size={15} className="shrink-0" />}
+                        <span>
+                          <strong>{availability.disponibles} cupos disponibles</strong> de {availability.capacidad} para el {selectedDate} a las {selectedTime}
+                          {!availability.suficiente && ' — reduce los pasajeros o elige otra salida'}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/70 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${availability.suficiente ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                          style={{ width: `${availability.capacidad ? Math.min(100, (availability.ocupados / availability.capacidad) * 100) : 0}%` }}
+                        />
+                      </div>
                     </div>
 
                      <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
@@ -5146,6 +5166,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
 
                     <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="tbc-step-num">02</span>
+                        <span className="tbc-form-section-title">Tus datos de contacto</span>
+                      </div>
                       <h5 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Datos de Contacto</h5>
                       <div>
                         <label className="block text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5">Nombre Completo (Turista Principal)</label>
@@ -5200,8 +5224,14 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   </div>
 
                   {/* Right Column - Summary & Method */}
-                  <div className="md:col-span-5 bg-sky-50/70 border border-sky-100 rounded-[24px] p-5 flex flex-col gap-4 h-fit">
-                    <h5 className="font-display font-bold uppercase tracking-[0.1em] text-ink-900 text-xs pb-2 border-b border-sky-100">Desglose de cotización</h5>
+                  <div className="md:col-span-5 bg-sky-50/70 border border-sky-100 rounded-[24px] p-5 flex flex-col gap-4 h-fit tbc-summary">
+                    <div className="flex items-center justify-between gap-3 pb-2 border-b border-sky-100">
+                      <div className="flex items-center gap-3">
+                        <span className="tbc-step-num">03</span>
+                        <span className="tbc-form-section-title">Pago y comprobante</span>
+                      </div>
+                      <span className="font-mono text-lg font-bold text-ink-900">${costCalculations.total.toFixed(2)}</span>
+                    </div>
                     
                     <div className="flex flex-col gap-2 text-sm text-slate-600">
                       <div className="flex justify-between">
@@ -5230,7 +5260,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <div className="pt-2">
                       <label className="block text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5">Método de Pago para el Abono</label>
                       <div className="flex flex-col gap-2">
-                        <label className="flex items-center gap-2.5 p-3 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-sky-300 hover:bg-sky-50/50 transition-all">
+                        <label className={`tbc-pay-option ${clientPaymentMethod === 'Yappy' ? 'is-selected' : ''}`}>
                           <input 
                             type="radio" 
                             name="payment_method" 
@@ -5244,7 +5274,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <span className="text-[10px] text-slate-400">Directorio de Yappy o celular</span>
                           </div>
                         </label>
-                        <label className="flex items-center gap-2.5 p-3 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-sky-300 hover:bg-sky-50/50 transition-all">
+                        <label className={`tbc-pay-option ${clientPaymentMethod === 'ACH' ? 'is-selected' : ''}`}>
                           <input 
                             type="radio" 
                             name="payment_method" 
@@ -5258,7 +5288,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <span className="text-[10px] text-slate-400">Banco General · Ahorros</span>
                           </div>
                         </label>
-                        <label className="flex items-center gap-2.5 p-3 bg-white border border-slate-200 rounded-xl cursor-pointer hover:border-sky-300 hover:bg-sky-50/50 transition-all">
+                        <label className={`tbc-pay-option ${clientPaymentMethod === 'PayPal' ? 'is-selected' : ''}`}>
                           <input 
                             type="radio" 
                             name="payment_method" 
@@ -5278,11 +5308,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     {/* --- PAGO PRIMERO: DATOS Y COMPROBANTE --- */}
                     <div className="pt-3 border-t border-slate-200 flex flex-col gap-3">
                       <div className="flex items-center justify-between gap-2">
-                        <h5 className="text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-ink-900">1. Realiza el pago</h5>
+                        <h5 className="text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-ink-900">Datos para tu pago</h5>
                         <span className="font-mono text-[11px] font-bold text-ink-900">${costCalculations.abonoMinimo.toFixed(2)}</span>
                       </div>
                       <div className="rounded-xl border border-sky-100 bg-white p-3.5 flex flex-col gap-1.5">
-                        <p className="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed font-semibold">{PAYMENT_METHODS[clientPaymentMethod].detalles}</p>
+                        <p className="text-[11px] text-slate-800 whitespace-pre-line leading-relaxed font-mono">{PAYMENT_METHODS[clientPaymentMethod].detalles}</p>
                         <p className="text-[10px] text-slate-500 leading-relaxed">{PAYMENT_METHODS[clientPaymentMethod].instrucciones}</p>
                       </div>
                       <a
@@ -5297,7 +5327,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                     <div className="pt-3 border-t border-slate-200 flex flex-col gap-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <h5 className="text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-ink-900">2. Sube tu comprobante</h5>
+                        <h5 className="text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-ink-900">Sube tu comprobante</h5>
                         <span className="text-[9px] font-bold uppercase tracking-wide text-rose-600">Obligatorio</span>
                       </div>
                       <label className={`relative flex flex-col items-center justify-center gap-1 rounded-[16px] border-2 border-dashed p-4 cursor-pointer transition-all ${bookingReceiptName ? 'border-emerald-300 bg-emerald-50/60' : 'border-sky-200 bg-white hover:border-sky-400 hover:bg-sky-50/50'}`} htmlFor="client-form-receipt">
@@ -5308,11 +5338,21 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           onChange={handleBookingReceiptSelect}
                           className="sr-only"
                         />
-                        <Upload size={18} className={bookingReceiptName ? 'text-emerald-600' : 'text-sky-500'} />
-                        <span className="text-[11px] font-bold text-slate-800 text-center break-all px-2">
-                          {bookingReceiptUploading ? 'Subiendo comprobante...' : bookingReceiptName || 'Selecciona la captura o PDF de tu pago'}
-                        </span>
-                        <span className="text-[9px] text-slate-400">JPG, PNG o PDF · máx. 5 MB</span>
+                        <div className="flex items-center gap-3 w-full px-2">
+                          {bookingReceiptUrl.startsWith('data:image') ? (
+                            <img src={bookingReceiptUrl} alt="Vista previa del comprobante" className="h-12 w-12 rounded-lg object-cover border border-slate-200 shrink-0" />
+                          ) : (
+                            <span className="h-12 w-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                              <Upload size={18} className={bookingReceiptName ? 'text-emerald-600' : 'text-sky-500'} />
+                            </span>
+                          )}
+                          <span className="flex flex-col gap-0.5 min-w-0 text-left">
+                            <span className="text-[11px] font-bold text-slate-800 text-left break-all">
+                              {bookingReceiptUploading ? 'Subiendo comprobante...' : bookingReceiptName || 'Selecciona la captura o PDF de tu pago'}
+                            </span>
+                            <span className="text-[9px] text-slate-400">JPG, PNG o PDF · máx. 5 MB</span>
+                          </span>
+                        </div>
                       </label>
                       {bookingReceiptName && (
                         <button type="button" onClick={clearBookingReceipt} className="self-start text-[10px] font-bold text-rose-600 hover:text-rose-800 underline underline-offset-2">
@@ -5396,7 +5436,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
             )}
 
             {clientSubTab === 'success' && justCreatedBooking && (
-              <div className="max-w-2xl mx-auto w-full flex flex-col gap-5">
+              <div className="max-w-2xl mx-auto w-full flex flex-col gap-5 animate-fade-in">
                 <div className="tbc-card overflow-hidden shadow-[0_30px_70px_-35px_rgba(13,48,52,0.5)]">
                   {/* Encabezado de la factura */}
                   <div className="relative overflow-hidden bg-ink-900 px-6 py-7 sm:px-9 text-white tbc-noise">
@@ -5538,7 +5578,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
             )}
 
             {clientSubTab === 'track' && (
-              <div className="max-w-xl mx-auto w-full flex flex-col gap-6">
+              <div className="max-w-xl mx-auto w-full flex flex-col gap-6 animate-fade-in">
                 <div className="tbc-card p-6 sm:p-8">
                   <span className="tbc-section-label self-start">Mi reserva</span>
                   <h4 className="font-display font-bold uppercase text-ink-900 text-2xl sm:text-3xl leading-none mt-4 mb-1">Consultar estado</h4>

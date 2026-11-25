@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import InteractivePrototype from './components/InteractivePrototype';
 import { Anchor, Lock, ArrowRight, Instagram, MessageCircle } from 'lucide-react';
 
@@ -12,6 +12,39 @@ const FOOTER_IG_SHOTS = ['/ig/ig9.jpg', '/ig/ig6.jpg', '/ig/ig11.jpg', '/ig/ig5.
 
 export default function App() {
   const [showLoginPortal, setShowLoginPortal] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Scroll reveal ligero: solo transform/opacity y una sola observación por elemento
+  useEffect(() => {
+    const elements = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
+    if (!('IntersectionObserver' in window)) {
+      elements.forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -30px 0px' }
+    );
+    elements.forEach((el) => {
+      el.classList.add('tbc-reveal');
+      observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Navega a "Tours": desde ahí el cliente elige su excursión y continúa a reserva
   const goToTours = () => {
@@ -25,7 +58,7 @@ export default function App() {
     <div className="min-h-screen font-sans text-slate-800 antialiased">
 
       {/* ══════════ HEADER OSCURO ══════════ */}
-      <header className="sticky top-0 z-50 bg-ink-900 text-white shadow-[0_18px_40px_-26px_rgba(13,48,52,0.95)]">
+      <header className={`sticky top-0 z-50 bg-ink-900 text-white transition-shadow duration-300 ${scrolled ? 'shadow-[0_18px_40px_-20px_rgba(13,48,52,0.95)]' : 'shadow-[0_6px_18px_-14px_rgba(13,48,52,0.7)]'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-[72px] gap-4">
             {/* Marca */}

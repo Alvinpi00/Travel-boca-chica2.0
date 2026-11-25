@@ -206,30 +206,103 @@ h1, h2, h3, h4, h5, h6 {
   padding: 0.4rem 0.95rem;
 }
 
-/* Cinta infinita de marca */
-@keyframes tbc-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+/* Aparición escalonada de modales */
+@keyframes tbc-scale-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
-.tbc-marquee {
-  animation: tbc-marquee 32s linear infinite;
-  will-change: transform;
+.animate-scale-in {
+  animation: tbc-scale-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.tbc-marquee:hover { animation-play-state: paused; }
-
-/* Aparición escalonada para secciones editoriales */
-@keyframes tbc-rise {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.tbc-rise { animation: tbc-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.tbc-rise-1 { animation-delay: 0.06s; }
-.tbc-rise-2 { animation-delay: 0.14s; }
-.tbc-rise-3 { animation-delay: 0.22s; }
 
 /* Ocultar barra de scroll en carruseles de enlaces */
 .tbc-no-scrollbar::-webkit-scrollbar { display: none; }
 .tbc-no-scrollbar { scrollbar-width: none; }
+
+/* ═══════════ FORMULARIO DE RESERVA PREMIUM ═══════════ */
+.tbc-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: none;
+  border-radius: 999px;
+  background: #0d3034;
+  color: #a5e5d9;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.tbc-form-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #0d3034;
+}
+.tbc-summary { position: static; }
+@media (min-width: 768px) {
+  .tbc-summary { position: sticky; top: 150px; }
+}
+.tbc-pay-option {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.8rem;
+  border: 1px solid #dcefeb;
+  border-radius: 14px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+.tbc-pay-option:hover {
+  border-color: #7fd0c4;
+  transform: translateY(-1px);
+}
+.tbc-pay-option.is-selected {
+  border-color: #3c8f8b;
+  background: #f1f9f7;
+  box-shadow: 0 8px 20px -14px rgba(13, 48, 52, 0.55);
+}
+.tbc-pay-option:focus-within {
+  outline: 2px solid #3c8f8b;
+  outline-offset: 2px;
+}
+
+/* Scroll reveal progresivo (Intersection Observer en App.tsx) */
+.tbc-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+.tbc-reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Foco visible y accesible en toda la app */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #3c8f8b;
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .tbc-reveal { opacity: 1; transform: none; }
+}
 
 /* Marca de agua sutil para superficies oscuras */
 .tbc-noise::after {

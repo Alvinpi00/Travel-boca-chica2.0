@@ -11,7 +11,6 @@ test('Landing pública: menú completo + acceso desde el footer', async ({ page 
 
   await expect(page.locator('#client-subtab-about').first()).toBeVisible();
   await expect(page.locator('#client-subtab-catalog').first()).toBeVisible();
-  await expect(page.locator('#client-subtab-form').first()).toBeVisible();
   await expect(page.locator('#client-subtab-track').first()).toBeVisible();
   await expect(page.locator('#client-subtab-guia-local').first()).toBeVisible();
   await expect(page.locator('#client-nav-login').first()).toBeVisible();
