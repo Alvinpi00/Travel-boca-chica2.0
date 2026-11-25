@@ -134,7 +134,7 @@ export default function App() {
       </header>
 
       {/* ══════════ CONTENIDO ══════════ */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-10">
+      <main className="w-full px-4 sm:px-6 lg:px-8 py-7 sm:py-10">
         <div className="animate-fade-in">
           <InteractivePrototype
             showLoginPortal={showLoginPortal}

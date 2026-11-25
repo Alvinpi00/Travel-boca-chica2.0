@@ -597,6 +597,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [clientEmail, setClientEmail] = useState('');
   const [clientNotes, setClientNotes] = useState('');
   const [clientPaymentMethod, setClientPaymentMethod] = useState<PaymentMethod>('Yappy');
+  const [tourDetalle, setTourDetalle] = useState<Tour | null>(null);
   const [justCreatedBooking, setJustCreatedBooking] = useState<Booking | null>(null);
   const [bookingReceiptUrl, setBookingReceiptUrl] = useState('');
   const [bookingReceiptName, setBookingReceiptName] = useState('');
@@ -5271,7 +5272,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white animate-fade-in">
 
                     {/* ══════════ HERO INMERSIVO A SANGRE ══════════ */}
-                    <section className="relative h-[80vh] min-h-[600px] max-h-[860px] overflow-hidden bg-ink-900">
+                    <section className="relative h-[88vh] min-h-[680px] max-h-[980px] overflow-hidden bg-ink-900">
                       <div className="absolute inset-0">
                         <ImageCarousel
                           images={[bocaChicaImg, '/ig/ig9.jpg', '/ig/ig5.jpg', '/ig/ig6.jpg']}
@@ -5296,7 +5297,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           Sitio oficial · Boca Chica, Chiriquí
                         </span>
                         <span className="font-script text-sky-300 text-4xl sm:text-6xl leading-[0.9] mt-5">Siente la magia</span>
-                        <h1 className="font-display font-bold uppercase text-white text-[15vw] sm:text-7xl lg:text-[92px] leading-[0.86] tracking-[-0.02em] mt-1">
+                        <h1 className="font-display font-bold uppercase text-white text-[17vw] sm:text-8xl lg:text-[124px] leading-[0.84] tracking-[-0.03em] mt-1">
                           Golfo de<br />
                           <span className="text-sky-300">Chiriquí</span>
                         </h1>
@@ -5376,7 +5377,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           {toursPublicos.slice(0, 3).map((tour, idx) => (
                             <button
                               key={tour.id}
-                              onClick={() => { setSelectedTourId(tour.id); setClientSubTab('booking_form'); }}
+                              onClick={() => setTourDetalle(tour)}
                               className="group relative text-left h-[400px] rounded-[28px] overflow-hidden bg-ink-900 shadow-[0_20px_45px_-22px_rgba(13,48,52,0.45)] hover:-translate-y-1 transition-all duration-300 cursor-pointer"
                             >
                               <img loading="lazy"
@@ -5594,7 +5595,14 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                     {toursPublicos.map((tour) => (
-                  <div key={tour.id} className="group relative rounded-[28px] overflow-hidden min-h-[470px] bg-ink-900 shadow-[0_18px_40px_-12px_rgba(13,48,52,0.28)] flex flex-col justify-end transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_28px_56px_-14px_rgba(13,48,52,0.4)]">
+                  <div
+                    key={tour.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setTourDetalle(tour)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setTourDetalle(tour); }}
+                    className="group relative rounded-[28px] overflow-hidden min-h-[470px] bg-ink-900 shadow-[0_18px_40px_-12px_rgba(13,48,52,0.28)] flex flex-col justify-end transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_28px_56px_-14px_rgba(13,48,52,0.4)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                  >
                     {/* Imagen a sangre con zoom lento al hover (estilo referencia) */}
                     <div className="absolute inset-0 overflow-hidden">
                       <div className="w-full h-full transition-transform duration-[600ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-[1.05]">
@@ -5642,7 +5650,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </div>
                         </div>
                         <button
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setSelectedTourId(tour.id);
                             setClientSubTab('booking_form');
                           }}
@@ -11314,6 +11323,96 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TOUR DETAILS MODAL */}
+        {/* ========================================================================= */}
+        {tourDetalle && (
+          <div
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-ink-900/80 backdrop-blur-md p-4 animate-fade-in"
+            onClick={() => setTourDetalle(null)}
+            id="tour-detail-modal"
+          >
+            <div
+              className="relative bg-white rounded-[28px] w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-[0_40px_100px_-30px_rgba(13,48,52,0.8)] animate-scale-in"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="relative h-[260px] sm:h-[360px] overflow-hidden bg-ink-900">
+                <ImageCarousel
+                  images={tourDetalle.imagenes || (tourDetalle.imagen ? [tourDetalle.imagen] : [])}
+                  alt={`Galería del tour ${tourDetalle.nombre}`}
+                  className="h-full w-full"
+                  autoPlay={true}
+                  autoPlayInterval={5000}
+                />
+                <div className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(180deg, rgba(13,48,52,.15) 0%, rgba(13,48,52,.75) 100%)' }} />
+                <button
+                  type="button"
+                  onClick={() => setTourDetalle(null)}
+                  className="absolute top-4 right-4 z-20 h-9 w-9 rounded-full bg-white/90 text-ink-900 flex items-center justify-center hover:bg-white cursor-pointer shadow"
+                  aria-label="Cerrar detalles"
+                >
+                  <X size={17} />
+                </button>
+                <div className="absolute bottom-5 left-5 right-5 z-10">
+                  <span className="tbc-section-label !text-white !border-white/30 !bg-white/15">{tourDetalle.duracion}</span>
+                  <h3 className="font-display font-bold uppercase text-white text-3xl sm:text-5xl leading-[0.95] mt-3">{tourDetalle.nombre}</h3>
+                </div>
+              </div>
+
+              <div className="p-6 sm:p-8 flex flex-col gap-6">
+                <p className="text-sm text-slate-600 leading-relaxed">{tourDetalle.descripcion}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="rounded-2xl bg-sky-50 border border-sky-100 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Adulto</div>
+                    <div className="font-display font-bold text-2xl text-ink-900">${tourDetalle.precioAdulto.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Niño (4-8)</div>
+                    <div className="font-display font-bold text-2xl text-emerald-700">${tourDetalle.precioNino.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Capacidad</div>
+                    <div className="font-display font-bold text-2xl text-ink-900">{tourDetalle.capacidadMax} cupos</div>
+                  </div>
+                </div>
+
+                {tourDetalle.incluye && tourDetalle.incluye.length > 0 && (
+                  <div>
+                    <h4 className="font-display font-bold uppercase text-ink-900 text-sm tracking-wide mb-3">Incluye</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {tourDetalle.incluye.map((item, i) => (
+                        <span key={i} className="text-xs px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-800 font-semibold">✓ {item}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTourId(tourDetalle.id);
+                      setTourDetalle(null);
+                      setClientSubTab('booking_form');
+                    }}
+                    className="tbc-btn flex-1 py-3.5 text-xs cursor-pointer"
+                  >
+                    <Calendar size={15} /> Reservar este tour
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTourDetalle(null)}
+                    className="px-6 py-3.5 rounded-full border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                  >
+                    Seguir explorando
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
