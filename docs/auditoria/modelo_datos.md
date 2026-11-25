@@ -26,7 +26,7 @@ Columnas obtenidas en vivo (`information_schema.columns`). TiposPG abreviados.
 | `created_at` | timestamptz | default now() |
 | `debe_cambiar_contrasena` | boolean | añadida por `staff_management.sql:7-8` |
 
-Cantidad viva por rol: administrador 3, aliado 1, cliente 2, operador 3 (total 9 perfiles).
+Cantidad viva por rol al momento de la auditoría: administrador 3, aliado 1, cliente 2, operador 3 (9 perfiles). Tras la depuración solicitada el 25/11/2026 queda **1 perfil**: `administrador` para `pimentelalvin1@gmail.com`. Las cuentas de prueba fueron eliminadas.
 
 ### 1.2 `clients`
 

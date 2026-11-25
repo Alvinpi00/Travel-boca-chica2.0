@@ -509,7 +509,7 @@ El modelo de datos completo se documenta en `docs/auditoria/modelo_datos.md` y s
 
 | Tabla | Registros observados | Función principal |
 |---|---|---|
-| `profiles` | 9 | Identidad, rol y puntos |
+| `profiles` | 1 (tras depuración; 9 al momento de la auditoría) | Identidad, rol y puntos |
 | `clients` | 8 | Catálogo de clientes |
 | `tours` | 4 | Catálogo de paquetes |
 | `boats` | 4 | Flota |
