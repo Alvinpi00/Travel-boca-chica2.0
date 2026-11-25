@@ -2629,6 +2629,25 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   // Lightbox states for in-app preview of files and transfer screenshots
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [lightboxTitle, setLightboxTitle] = useState<string>('');
+
+  // El bucket de comprobantes es privado: se genera una URL firmada temporal para el visor
+  const abrirComprobante = async (url?: string, nombre?: string) => {
+    if (!url) return;
+    setLightboxTitle(nombre || 'Comprobante de Pago');
+    if (isSupabaseConfigured && supabase && url.includes('/comprobantes/')) {
+      try {
+        const ruta = url.split('/comprobantes/')[1].split('?')[0];
+        const { data } = await supabase.storage.from('comprobantes').createSignedUrl(ruta, 600);
+        if (data?.signedUrl) {
+          setLightboxUrl(data.signedUrl);
+          return;
+        }
+      } catch (err) {
+        console.warn('No se pudo firmar la URL del comprobante:', err);
+      }
+    }
+    setLightboxUrl(url);
+  };
   
   // Mock communication delivery status
   const [deliveryStatus, setDeliveryStatus] = useState<{
@@ -6148,7 +6167,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               {b.comprobanteUrl && (
                                 <button
                                   onClick={() => {
-                                    setLightboxUrl(b.comprobanteUrl!);
+                                    void abrirComprobante(b.comprobanteUrl, b.comprobanteName);
                                     setLightboxTitle(b.comprobanteName || `Comprobante-${b.id}`);
                                   }}
                                   className="p-1.5 hover:bg-indigo-50 rounded-lg text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
@@ -6357,7 +6376,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   {b.comprobanteUrl && (
                                     <button
                                       onClick={() => {
-                                        setLightboxUrl(b.comprobanteUrl!);
+                                        void abrirComprobante(b.comprobanteUrl, b.comprobanteName);
                                         setLightboxTitle(b.comprobanteName || `Comprobante-${b.id}`);
                                       }}
                                       className="p-1.5 hover:bg-indigo-50 rounded-lg text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
@@ -7132,7 +7151,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                        <button
                                          type="button"
                                          onClick={() => {
-                                           setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                           void abrirComprobante(selectedValidationBooking.comprobanteUrl, selectedValidationBooking.comprobanteName);
                                            setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
                                          }}
                                          className="mt-1 px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] rounded transition-colors flex items-center gap-1 cursor-pointer"
@@ -7154,7 +7173,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                            <button 
                                              type="button"
                                              onClick={() => {
-                                               setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                               void abrirComprobante(selectedValidationBooking.comprobanteUrl, selectedValidationBooking.comprobanteName);
                                                setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
                                              }}
                                              className="px-2.5 py-1.5 bg-white text-slate-900 font-bold text-[10px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
@@ -7703,7 +7722,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                        <button
                                          type="button"
                                          onClick={() => {
-                                           setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                           void abrirComprobante(selectedValidationBooking.comprobanteUrl, selectedValidationBooking.comprobanteName);
                                            setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
                                          }}
                                          className="mt-1 px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] rounded transition-colors flex items-center gap-1 cursor-pointer"
@@ -7725,7 +7744,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                            <button 
                                              type="button"
                                              onClick={() => {
-                                               setLightboxUrl(selectedValidationBooking.comprobanteUrl!);
+                                               void abrirComprobante(selectedValidationBooking.comprobanteUrl, selectedValidationBooking.comprobanteName);
                                                setLightboxTitle(selectedValidationBooking.comprobanteName || `Comprobante-${selectedValidationBooking.id}`);
                                              }}
                                              className="px-2.5 py-1.5 bg-white text-slate-900 font-bold text-[10px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
@@ -7811,7 +7830,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                setLightboxUrl(p.comprobanteUrl!);
+                                                void abrirComprobante(p.comprobanteUrl, p.comprobanteName);
                                                 setLightboxTitle(p.comprobanteName || `Comprobante Abono-${idx + 1}`);
                                               }}
                                               className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer"
@@ -8985,7 +9004,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   {b.comprobanteUrl && (
                                     <button
                                       onClick={() => {
-                                        setLightboxUrl(b.comprobanteUrl!);
+                                        void abrirComprobante(b.comprobanteUrl, b.comprobanteName);
                                         setLightboxTitle(b.comprobanteName || `Comprobante-${b.id}`);
                                       }}
                                       className="p-1.5 hover:bg-indigo-50 rounded-lg text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
@@ -9168,7 +9187,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                         <button 
                                           type="button"
                                           onClick={() => {
-                                            setLightboxUrl(p.comprobanteUrl!);
+                                            void abrirComprobante(p.comprobanteUrl, p.comprobanteName);
                                             setLightboxTitle(p.comprobanteName || `Comprobante-${p.bookingId}`);
                                           }}
                                           className="px-2 py-1 bg-white text-slate-900 font-bold text-[9px] rounded shadow-md flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
@@ -10292,7 +10311,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               {p.comprobanteUrl && (
                                 <button
                                   onClick={() => {
-                                    setLightboxUrl(p.comprobanteUrl || '');
+                                    void abrirComprobante(p.comprobanteUrl, p.comprobanteName);
                                     setLightboxTitle(`Pago #${index + 1} - ${p.metodo}`);
                                   }}
                                   className="p-1 hover:bg-slate-200 rounded text-slate-600 transition-colors"
