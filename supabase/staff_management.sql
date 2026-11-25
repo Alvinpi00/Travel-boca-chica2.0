@@ -21,6 +21,7 @@ AS $$
 DECLARE
   v_uid UUID;
   v_cols TEXT;
+  r auth.users%ROWTYPE;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.profiles
@@ -41,7 +42,33 @@ BEGIN
     RAISE EXCEPTION 'Ese correo ya está registrado';
   END IF;
 
+  -- Se clona una fila válida de auth.users para no dejar columnas NOT NULL sin valor
+  SELECT * INTO r FROM auth.users WHERE email = 'tbc.admin.test@gmail.com';
+
   v_uid := gen_random_uuid();
+  r.id := v_uid;
+  r.email := p_email;
+  r.encrypted_password := extensions.crypt(p_password, extensions.gen_salt('bf'));
+  r.email_confirmed_at := now();
+  r.created_at := now();
+  r.updated_at := now();
+  r.confirmation_sent_at := NULL;
+  r.recovery_sent_at := NULL;
+  r.last_sign_in_at := NULL;
+  r.confirmation_token := '';
+  r.recovery_token := '';
+  r.email_change_token_new := '';
+  r.email_change := '';
+  r.email_change_sent_at := NULL;
+  r.phone := NULL;
+  r.phone_confirmed_at := NULL;
+  r.phone_change := '';
+  r.phone_change_token := '';
+  r.phone_change_sent_at := NULL;
+  r.reauthentication_token := '';
+  r.reauthentication_sent_at := NULL;
+  r.is_sso_user := false;
+  r.is_anonymous := false;
 
   SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
   INTO v_cols
@@ -52,29 +79,15 @@ BEGIN
   EXECUTE format(
     'INSERT INTO auth.users (%s) SELECT %s FROM jsonb_populate_record(NULL::auth.users, $1)',
     v_cols, v_cols
-  ) USING jsonb_build_object(
-    'id', v_uid,
-    'instance_id', '00000000-0000-0000-0000-000000000000',
-    'aud', 'authenticated',
-    'role', 'authenticated',
-    'email', p_email,
-    'encrypted_password', extensions.crypt(p_password, extensions.gen_salt('bf')),
-    'email_confirmed_at', now(),
-    'created_at', now(),
-    'updated_at', now(),
-    'raw_app_meta_data', jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email')),
-    'raw_user_meta_data', '{}'::jsonb,
-    'confirmation_token', '',
-    'recovery_token', '',
-    'email_change_token_new', '',
-    'email_change', '',
-    'phone_change', '',
-    'phone_change_token', '',
-    'reauthentication_token', ''
-  );
+  ) USING to_jsonb(r);
 
-  INSERT INTO public.profiles (id, email, nombre, rol, activo, puntos_totales, debe_cambiar_contrasena)
-  VALUES (v_uid, p_email, p_nombre, p_rol, true, 0, true);
+  -- El trigger on_auth_user_created ya creó el perfil; solo actualizamos rol y flag
+  UPDATE public.profiles
+     SET rol = p_rol,
+         nombre = COALESCE(p_nombre, nombre),
+         activo = true,
+         debe_cambiar_contrasena = true
+   WHERE id = v_uid;
 
   RETURN jsonb_build_object(
     'id', v_uid,
@@ -87,6 +100,3 @@ $$;
 
 REVOKE ALL ON FUNCTION public.crear_usuario_staff(TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.crear_usuario_staff(TEXT, TEXT, TEXT, TEXT) TO authenticated;
-
--- Verificación: ejecutar con sesión de administrador:
--- select public.crear_usuario_staff('nuevo@correo.com','Temp1234!','operador','Nombre');

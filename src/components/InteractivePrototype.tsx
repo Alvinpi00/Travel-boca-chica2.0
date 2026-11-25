@@ -134,6 +134,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   // Password reset/recovery states
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [cambioContrasenaForzado, setCambioContrasenaForzado] = useState(false);
+  const [pendienteStaffLogin, setPendienteStaffLogin] = useState<{ rol: string; perfil: Profile } | null>(null);
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
   const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false);
   const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
@@ -3854,7 +3855,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     let cancelado = false;
     supabase
       .from('profiles')
-      .select('id, nombre, telefono, email, rol, activo, puntos_totales')
+      .select('id, nombre, telefono, email, rol, activo, puntos_totales, debe_cambiar_contrasena')
       .then(({ data, error }) => {
         if (cancelado) return;
         if (error) {
@@ -4762,16 +4763,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                               if (error) {
                                 setLoginError(error.message);
-                              } else if (cambioContrasenaForzado && profile?.id && supabase) {
+                              } else if (cambioContrasenaForzado && pendienteStaffLogin && supabase) {
                                 const { error: flagErr } = await supabase
                                   .from('profiles')
                                   .update({ debe_cambiar_contrasena: false })
-                                  .eq('id', profile.id);
+                                  .eq('id', pendienteStaffLogin.perfil.id);
                                 if (flagErr) {
                                   setLoginError('Contraseña cambiada, pero no se pudo actualizar el estado. Intenta de nuevo.');
                                   return;
                                 }
-                                setProfile(prev => prev ? { ...prev, debeCambiarContrasena: false } : prev);
+                                setProfile({ ...pendienteStaffLogin.perfil, debeCambiarContrasena: false });
+                                setPersona(pendienteStaffLogin.rol as typeof persona);
+                                setPendienteStaffLogin(null);
                                 setCambioContrasenaForzado(false);
                                 setForgotPasswordStep('email');
                                 setForgotPasswordCode('');
@@ -4904,7 +4907,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             // Consultar el perfil REAL de public.profiles (rol, activo, puntos)
                             const { data: perfil, error: perfilError } = await supabase
                               .from('profiles')
-                              .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at')
+                              .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at, debe_cambiar_contrasena')
                               .eq('id', userId)
                               .maybeSingle();
 
@@ -4928,8 +4931,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             }
 
                             const rol = (perfil as any).rol || 'cliente_invitado';
-                            setPersona(rol as typeof persona);
-                            setProfile({
+                            const datosPerfil: Profile = {
                               id: perfil.id,
                               nombre: (perfil as any).nombre ?? null,
                               telefono: (perfil as any).telefono ?? null,
@@ -4940,9 +4942,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               puntosTotales: (perfil as any).puntos_totales ?? 0,
                               debeCambiarContrasena: (perfil as any).debe_cambiar_contrasena === true,
                               createdAt: (perfil as any).created_at ?? undefined,
-                            });
+                            };
 
                             if ((perfil as any).debe_cambiar_contrasena === true) {
+                              setPendienteStaffLogin({ rol, perfil: datosPerfil });
                               setCambioContrasenaForzado(true);
                               setShowForgotPassword(true);
                               setForgotPasswordStep('new_password');
@@ -4950,6 +4953,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               setLoginError('');
                               return;
                             }
+
+                            setPersona(rol as typeof persona);
+                            setProfile(datosPerfil);
 
                             // Cargar historial de puntos (loyalty_transactions)
                             try {
@@ -5095,7 +5101,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   try {
                     const { data: p } = await supabase
                       .from('profiles')
-                      .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at')
+                      .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at, debe_cambiar_contrasena')
                       .eq('id', profile.id)
                       .maybeSingle();
                     if (p) {

@@ -25,7 +25,7 @@ En el panel de Supabase abre **SQL Editor → New query**, pega todo el contenid
 [`supabase/schema.sql`](./supabase/schema.sql) y pulsa **Run**. Después ejecuta
 [`supabase/hardening.sql`](./supabase/hardening.sql) para activar RLS, la consulta
 segura de reservas y la validación de montos. Por último ejecuta
-[`supabase/tour_approval.sql`](./supabase/tour_approval.sql) para el flujo de paquetes. Si el login dice "sesión iniciada" pero no cambia la vista, ejecuta también [`supabase/auth_profiles_fix.sql`](./supabase/auth_profiles_fix.sql) (políticas de `profiles`para la sesión autenticada).
+[`supabase/tour_approval.sql`](./supabase/tour_approval.sql) para el flujo de paquetes. Para que el administrador pueda asignar operadores con contraseña temporal ejecuta [`supabase/staff_management.sql`](./supabase/staff_management.sql). Si el login dice "sesión iniciada" pero no cambia la vista, ejecuta también [`supabase/auth_profiles_fix.sql`](./supabase/auth_profiles_fix.sql) (políticas de `profiles`para la sesión autenticada).
 
 Ese script:
 
