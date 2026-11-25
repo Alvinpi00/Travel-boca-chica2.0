@@ -138,11 +138,12 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
   const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false);
   const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
-  const [forgotPasswordStep, setForgotPasswordStep] = useState<'email' | 'code' | 'new_password'>('email');
+  const [forgotPasswordStep, setForgotPasswordStep] = useState<'email' | 'enlace' | 'code' | 'new_password'>('email');
   const [forgotPasswordCode, setForgotPasswordCode] = useState('');
 
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
   const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [verContrasena, setVerContrasena] = useState(false);
   const [resetPasswordConfirmValue, setResetPasswordConfirmValue] = useState('');
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
 
@@ -4574,8 +4575,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               if (error) {
                                 setLoginError(error.message);
                               } else {
-                                setForgotPasswordStep('code');
-                                showToast('Código de recuperación enviado. Revisa tu correo.', 'success');
+                                setForgotPasswordStep('enlace');
+                                showToast('Te enviamos un enlace de recuperación. Revisa tu correo.', 'success');
                               }
                             } catch (err: any) {
                               console.error('Error reset password:', err);
@@ -4605,9 +4606,66 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             className="w-full py-2.5 bg-slate-950 hover:bg-slate-850 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
                           >
                             <FileText size={14} />
-                            {forgotPasswordLoading ? 'Enviando código...' : 'Enviar código de recuperación'}
+                            {forgotPasswordLoading ? 'Enviando enlace...' : 'Enviar enlace de recuperación'}
                           </button>
                         </form>
+                      </div>
+                    )}
+
+                    {forgotPasswordStep === 'enlace' && (
+                      <div className="flex flex-col gap-4">
+                        <div className="text-center">
+                          <div className="mx-auto w-14 h-14 rounded-2xl bg-sky-50 text-sky-600 border border-sky-100 flex items-center justify-center mb-4">
+                            <FileText size={24} />
+                          </div>
+                          <span className="tbc-section-label">Revisa tu correo</span>
+                          <h3 className="font-display font-bold uppercase text-ink-900 text-2xl mt-3 leading-none">Enlace enviado</h3>
+                          <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+                            Enviamos un enlace de recuperación a{' '}
+                            <strong className="text-slate-800">{forgotPasswordEmail}</strong>. Ábrelo en este mismo navegador y la web te llevará directo a crear tu nueva contraseña.
+                          </p>
+                        </div>
+
+                        {loginError && (
+                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-xl text-xs flex gap-2 items-start">
+                            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                            <span className="font-medium">{loginError}</span>
+                          </div>
+                        )}
+
+                        <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-[11px] text-slate-500 leading-relaxed">
+                          ¿No te llegó? Revisa la carpeta de spam o solicita otro enlace. Si tu correo incluye un código de 6 dígitos en vez de un enlace, también puedes usarlo.
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setForgotPasswordStep('code')}
+                          className="w-full py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors cursor-pointer"
+                        >
+                          Tengo un código de 6 dígitos
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setLoginError('');
+                            setForgotPasswordLoading(true);
+                            try {
+                              const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
+                                redirectTo: window.location.origin
+                              });
+                              if (error) setLoginError(error.message);
+                              else showToast('Te reenviamos el enlace. Revisa tu correo.', 'info');
+                            } catch (err) {
+                              setLoginError('Error al reenviar el enlace.');
+                            } finally {
+                              setForgotPasswordLoading(false);
+                            }
+                          }}
+                          disabled={forgotPasswordLoading}
+                          className="text-sky-700 hover:text-sky-900 font-bold text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          {forgotPasswordLoading ? 'Reenviando...' : 'Reenviar enlace'}
+                        </button>
                       </div>
                     )}
 
@@ -4619,9 +4677,15 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </div>
                           <h3 className="font-bold text-lg text-slate-950 font-sans">Verifica tu correo</h3>
                           <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Hemos enviado un código de recuperación a <strong className="text-slate-800">{forgotPasswordEmail}</strong>. 
-                            Por favor, ingresa el código de 6 dígitos que recibiste.
+                            Si tu correo trae un código de 6 dígitos, ingrésalo aquí. Si trae un enlace, ábrelo en este navegador.
                           </p>
+                          <button
+                            type="button"
+                            onClick={() => setForgotPasswordStep('enlace')}
+                            className="mt-2 text-[11px] font-bold text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
+                          >
+                            Ver instrucciones del enlace
+                          </button>
                         </div>
 
                         {loginError && (
@@ -4703,7 +4767,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                 if (error) {
                                   setLoginError(error.message);
                                 } else {
-                                  showToast('Hemos reenviado el código a tu correo.', 'info');
+                                  showToast('Te reenviamos el enlace. Revisa tu correo.', 'info');
                                 }
                               } catch (err) {
                                 setLoginError('Error al reenviar el código.');
@@ -4713,29 +4777,45 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             }}
                             className="text-blue-600 hover:text-blue-800 font-bold transition-colors text-xs"
                           >
-                            ¿No recibiste el código? Reenviar código
+                            ¿No recibiste nada? Reenviar enlace
                           </button>
                         </div>
                       </div>
                     )}
 
-                    {forgotPasswordStep === 'new_password' && (
-                      <div>
-                        <div className="text-center mb-6">
-                          <div className="w-12 h-12 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <Unlock size={20} />
+                    {forgotPasswordStep === 'new_password' && (() => {
+                      const pass = resetPasswordValue;
+                      const reglas = [
+                        { label: 'Mínimo 8 caracteres', ok: pass.length >= 8 },
+                        { label: 'Una letra mayúscula', ok: /[A-Z]/.test(pass) },
+                        { label: 'Un número', ok: /\d/.test(pass) },
+                        { label: 'Un símbolo', ok: /[^A-Za-z0-9]/.test(pass) },
+                      ];
+                      const aciertos = reglas.filter(r => r.ok).length;
+                      const coincide = pass.length > 0 && pass === resetPasswordConfirmValue;
+                      return (
+                      <div className="flex flex-col gap-5">
+                        <div className="text-center">
+                          <div className="relative mx-auto w-14 h-14 rounded-2xl bg-ink-900 text-sky-300 flex items-center justify-center shadow-[0_14px_30px_-14px_rgba(13,48,52,0.7)] mb-4">
+                            <Unlock size={24} />
+                            <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-emerald-400 border-2 border-white" />
                           </div>
-                          <h3 className="font-bold text-lg text-slate-950 font-sans">Establecer nueva contraseña</h3>
-                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                          <span className="tbc-section-label">
+                            {cambioContrasenaForzado ? 'Acceso temporal' : 'Recuperación segura'}
+                          </span>
+                          <h3 className="font-display font-bold uppercase text-ink-900 text-2xl mt-3 leading-none">
+                            Nueva contraseña
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-2 leading-relaxed">
                             {cambioContrasenaForzado
-                              ? 'Tu cuenta usa una contraseña temporal asignada por el administrador. Debes cambiarla para continuar.'
-                              : 'Por favor, ingresa tu nueva contraseña de acceso.'}
+                              ? 'Tu cuenta usa una contraseña temporal asignada por el administrador. Elíge una nueva para continuar.'
+                              : 'Elige una contraseña segura. La usaremos para proteger tus reservas y tus puntos.'}
                           </p>
                         </div>
 
                         {loginError && (
-                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-xl text-xs flex gap-2 items-start">
+                            <AlertCircle size={15} className="shrink-0 mt-0.5" />
                             <span className="font-medium">{loginError}</span>
                           </div>
                         )}
@@ -4744,22 +4824,20 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           e.preventDefault();
                           setLoginError('');
 
-                          if (resetPasswordValue !== resetPasswordConfirmValue) {
+                          if (pass !== resetPasswordConfirmValue) {
                             setLoginError('Las contraseñas no coinciden.');
                             return;
                           }
 
-                          if (resetPasswordValue.length < 6) {
-                            setLoginError('La contraseña debe tener al menos 6 caracteres.');
+                          if (pass.length < 8) {
+                            setLoginError('La contraseña debe tener al menos 8 caracteres.');
                             return;
                           }
 
                           if (isSupabaseConfigured && supabase) {
                             setForgotPasswordLoading(true);
                             try {
-                              const { error } = await supabase.auth.updateUser({
-                                password: resetPasswordValue
-                              });
+                              const { error } = await supabase.auth.updateUser({ password: pass });
 
                               if (error) {
                                 setLoginError(error.message);
@@ -4781,16 +4859,17 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                 setForgotPasswordEmail('');
                                 setResetPasswordValue('');
                                 setResetPasswordConfirmValue('');
+                                setVerContrasena(false);
                                 setShowForgotPassword(false);
                                 showToast('Contraseña actualizada. Ya puedes usar el sistema.', 'success');
                               } else {
-                                // Sign out to clear any temporary recovery session
                                 await supabase.auth.signOut();
                                 setForgotPasswordStep('email');
                                 setForgotPasswordCode('');
                                 setForgotPasswordEmail('');
                                 setResetPasswordValue('');
                                 setResetPasswordConfirmValue('');
+                                setVerContrasena(false);
                                 setShowForgotPassword(false);
                                 showToast('Contraseña actualizada con éxito. Por favor inicia sesión.', 'success');
                               }
@@ -4805,46 +4884,89 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           }
                         }} className="flex flex-col gap-4">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Nueva Contraseña</label>
-                            <input 
-                              type="password" 
-                              placeholder="Mínimo 6 caracteres"
-                              value={resetPasswordValue}
-                              onChange={(e) => setResetPasswordValue(e.target.value)}
-                              className="w-full bg-white border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
-                              required
-                            />
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <label className="text-xs font-semibold text-slate-600">Nueva contraseña</label>
+                              <button
+                                type="button"
+                                onClick={() => setVerContrasena(v => !v)}
+                                className="text-[10px] font-bold text-sky-700 hover:text-sky-900 cursor-pointer"
+                              >
+                                {verContrasena ? 'Ocultar' : 'Mostrar'}
+                              </button>
+                            </div>
+                            <div className="relative">
+                              <input
+                                type={verContrasena ? 'text' : 'password'}
+                                placeholder="Mínimo 8 caracteres"
+                                value={pass}
+                                onChange={(e) => setResetPasswordValue(e.target.value)}
+                                className="w-full bg-white border border-slate-200 p-3 pr-10 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
+                                required
+                              />
+                              <Lock size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300" />
+                            </div>
                           </div>
 
+                          {pass.length > 0 && (
+                            <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Seguridad</span>
+                                <span className={`text-[10px] font-bold ${aciertos >= 4 ? 'text-emerald-600' : aciertos >= 2 ? 'text-amber-600' : 'text-rose-600'}`}>
+                                  {aciertos >= 4 ? 'Fuerte' : aciertos >= 2 ? 'Media' : 'Baja'}
+                                </span>
+                              </div>
+                              <div className="flex gap-1">
+                                {[0, 1, 2, 3].map(i => (
+                                  <div key={i} className={`h-1.5 flex-1 rounded-full transition-colors ${i < aciertos ? (aciertos >= 4 ? 'bg-emerald-500' : 'bg-amber-400') : 'bg-slate-200'}`} />
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                                {reglas.map(r => (
+                                  <span key={r.label} className={`text-[10px] flex items-center gap-1 ${r.ok ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                    {r.ok ? <Check size={11} /> : <span className="h-1 w-1 rounded-full bg-slate-300" />}
+                                    {r.label}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
                           <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmar Contraseña</label>
-                            <input 
-                              type="password" 
-                              placeholder="Mínimo 6 caracteres"
+                            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Confirmar contraseña</label>
+                            <input
+                              type={verContrasena ? 'text' : 'password'}
+                              placeholder="Repite la contraseña"
                               value={resetPasswordConfirmValue}
                               onChange={(e) => setResetPasswordConfirmValue(e.target.value)}
-                              className="w-full bg-white border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
+                              className={`w-full bg-white border p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 transition-all ${resetPasswordConfirmValue && !coincide ? 'border-rose-300 focus:border-rose-400' : 'border-slate-200 focus:border-sky-400'}`}
                               required
                             />
+                            {resetPasswordConfirmValue && (
+                              <span className={`text-[10px] mt-1 block ${coincide ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                {coincide ? '✓ Las contraseñas coinciden' : 'Las contraseñas aún no coinciden'}
+                              </span>
+                            )}
                           </div>
 
                           <button
                             type="submit"
                             disabled={forgotPasswordLoading}
-                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
+                            className="tbc-btn w-full py-3.5 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <Check size={14} />
-                            {forgotPasswordLoading ? 'Actualizando...' : 'Guardar nueva contraseña'}
+                            <Check size={15} />
+                            {forgotPasswordLoading ? 'Guardando...' : 'Guardar nueva contraseña'}
                           </button>
                         </form>
                       </div>
-                    )}
+                      );
+                    })()}
 
-                    <div className="flex flex-col gap-2 mt-4 text-center border-t border-slate-100 pt-4">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowForgotPassword(false);
+                    {!cambioContrasenaForzado && (
+                      <div className="flex flex-col gap-2 mt-4 text-center border-t border-slate-100 pt-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowForgotPassword(false);
                           setLoginError('');
                           setForgotPasswordSuccess(false);
                           setForgotPasswordStep('email');
@@ -4855,6 +4977,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         ← Regresar al inicio de sesión
                       </button>
                     </div>
+                    )}
                   </div>
                 ) : (
                   // STANDARD LOGIN VIEW
