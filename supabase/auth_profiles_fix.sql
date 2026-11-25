@@ -25,16 +25,23 @@ CREATE POLICY loyalty_select_self ON public.loyalty_transactions
   FOR SELECT TO anon, authenticated
   USING (user_id = auth.uid());
 
--- El equipo puede ver el saldo de puntos de sus clientes
+-- El equipo puede ver el saldo de puntos de sus clientes.
+-- OJO: la comprobación de rol se hace en una función SECURITY DEFINER para
+-- evitar recursión infinita al consultar profiles desde su propia política RLS.
+CREATE OR REPLACE FUNCTION public.es_staff(p_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = p_uid AND activo = true AND rol IN ('administrador', 'operador', 'aliado')
+  );
+$$;
+REVOKE ALL ON FUNCTION public.es_staff(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.es_staff(UUID) TO authenticated;
+
 DROP POLICY IF EXISTS profiles_staff_read ON public.profiles;
 CREATE POLICY profiles_staff_read ON public.profiles
   FOR SELECT TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.activo = true AND p.rol IN ('administrador', 'operador', 'aliado')
-    )
-  );
+  USING (public.es_staff(auth.uid()));
 
 -- Verificación: tras iniciar sesión, esta consulta debe devolver el rol real.
 -- select id, email, rol from public.profiles where id = auth.uid();
