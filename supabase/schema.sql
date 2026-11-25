@@ -220,26 +220,34 @@ ALTER TABLE public.local_recommendations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.partners ENABLE ROW LEVEL SECURITY;
 
 -- RLS de ejemplo: políticas amplias para datos de catálogo público
-CREATE POLICY IF NOT EXISTS tours_public_read ON public.tours
+DROP POLICY IF EXISTS tours_public_read ON public.tours;
+CREATE POLICY tours_public_read ON public.tours
   FOR SELECT TO public USING (true);
-CREATE POLICY IF NOT EXISTS islands_public_read ON public.islands
+DROP POLICY IF EXISTS islands_public_read ON public.islands;
+CREATE POLICY islands_public_read ON public.islands
   FOR SELECT TO public USING (true);
-CREATE POLICY IF NOT EXISTS tour_extras_public_read ON public.tour_extras
+DROP POLICY IF EXISTS tour_extras_public_read ON public.tour_extras;
+CREATE POLICY tour_extras_public_read ON public.tour_extras
   FOR SELECT TO public USING (true);
-CREATE POLICY IF NOT EXISTS local_recommendations_public_read ON public.local_recommendations
+DROP POLICY IF EXISTS local_recommendations_public_read ON public.local_recommendations;
+CREATE POLICY local_recommendations_public_read ON public.local_recommendations
   FOR SELECT TO public USING (true);
-CREATE POLICY IF NOT EXISTS partners_public_read ON public.partners
+DROP POLICY IF EXISTS partners_public_read ON public.partners;
+CREATE POLICY partners_public_read ON public.partners
   FOR SELECT TO public USING (true);
 
 -- Políticas de perfil: lectura de propio perfil / historial de puntos de propio perfil
-CREATE POLICY IF NOT EXISTS profiles_select_self ON public.profiles
+DROP POLICY IF EXISTS profiles_select_self ON public.profiles;
+CREATE POLICY profiles_select_self ON public.profiles
   FOR SELECT TO anon USING (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = id::text);
-CREATE POLICY IF NOT EXISTS profiles_update_self ON public.profiles
+DROP POLICY IF EXISTS profiles_update_self ON public.profiles;
+CREATE POLICY profiles_update_self ON public.profiles
   FOR UPDATE TO anon USING (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = id::text)
   WITH CHECK (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = id::text);
 
 -- Políticas de reservas: lectura solo de las del propio usuario (por user_id o por teléfono)
-CREATE POLICY IF NOT EXISTS bookings_select_own ON public.bookings
+DROP POLICY IF EXISTS bookings_select_own ON public.bookings;
+CREATE POLICY bookings_select_own ON public.bookings
   FOR SELECT TO anon USING (
     (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = user_id::text)
     OR (telefono_cliente = current_setting('request.jwt.claims', true)::jsonb ->> 'phone' AND current_setting('request.jwt.claims', true)::jsonb ->> 'phone' IS NOT NULL)
@@ -291,12 +299,12 @@ VALUES
   ('rec-rest-3', 'restaurante', 'Boca Chica Diner', 'Muelle de Boca Chica', 'A 3 min del muelle', '$8 - $20 por persona', 'Cocina internacional light con desayunos sobre la playa.', 'https://images.unsplash.com/photo-1498851013412-062e8c7016da?w=400', '+507 6089-8844', 'https://maps.google.com/?q=Boca+Chica+Diner+Boca+Chica', true)
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.partners (id, nombre, codigo_ref, tipo_incentivo, valor_incentivo, contacto, activo)
+INSERT INTO public.partners (nombre, codigo_ref, tipo_incentivo, valor_incentivo, contacto, activo)
 VALUES
-  ('partner-1', 'Hotel Casa del Mar',        'TCB-CASAMAR',     'porcentaje', 5,  '+507 6113-4182', true),
-  ('partner-2', 'Hotel Royal Palms Boca Chica', 'TCB-ROYALPALMS', 'porcentaje', 8,  '+507 6165-2290', true),
-  ('partner-3', 'Hotel Butterworth L',       'TCB-BUTTERWORTH', 'fijo',       500, '+507 6055-1114', true)
-ON CONFLICT (codigo_ref) DO UPDATE SET activo = public.partners.activo;
+  ('Hotel Casa del Mar',        'TCB-CASAMAR',     'porcentaje', 5,  '+507 6113-4182', true),
+  ('Hotel Royal Palms Boca Chica', 'TCB-ROYALPALMS', 'porcentaje', 8,  '+507 6165-2290', true),
+  ('Hotel Butterworth L',       'TCB-BUTTERWORTH', 'fijo',       500, '+507 6055-1114', true)
+ON CONFLICT (codigo_ref) DO NOTHING;
 
 
 -- --------------------------------------------------------------------------
@@ -311,9 +319,11 @@ ALTER TABLE public.bookings
   );
 
 -- Permitir que el visitante cree su reserva y su ficha de cliente con la anon key
-CREATE POLICY IF NOT EXISTS bookings_public_insert ON public.bookings
+DROP POLICY IF EXISTS bookings_public_insert ON public.bookings;
+CREATE POLICY bookings_public_insert ON public.bookings
   FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY IF NOT EXISTS clients_public_insert ON public.clients
+DROP POLICY IF EXISTS clients_public_insert ON public.clients;
+CREATE POLICY clients_public_insert ON public.clients
   FOR INSERT TO anon WITH CHECK (true);
 
 -- Storage público para los comprobantes subidos desde el formulario de reserva
@@ -321,7 +331,9 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('comprobantes', 'comprobantes', true)
 ON CONFLICT (id) DO NOTHING;
 
-CREATE POLICY IF NOT EXISTS comprobantes_anon_upload ON storage.objects
+DROP POLICY IF EXISTS comprobantes_anon_upload ON storage.objects;
+CREATE POLICY comprobantes_anon_upload ON storage.objects
   FOR INSERT TO anon WITH CHECK (bucket_id = 'comprobantes');
-CREATE POLICY IF NOT EXISTS comprobantes_public_read ON storage.objects
+DROP POLICY IF EXISTS comprobantes_public_read ON storage.objects;
+CREATE POLICY comprobantes_public_read ON storage.objects
   FOR SELECT TO public USING (bucket_id = 'comprobantes');
