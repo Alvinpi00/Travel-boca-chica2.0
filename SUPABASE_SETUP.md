@@ -22,7 +22,9 @@ npm run dev
 ## 2. Ejecutar el SQL
 
 En el panel de Supabase abre **SQL Editor → New query**, pega todo el contenido de
-[`supabase/schema.sql`](./supabase/schema.sql) y pulsa **Run**.
+[`supabase/schema.sql`](./supabase/schema.sql) y pulsa **Run**. Después ejecuta
+[`supabase/hardening.sql`](./supabase/hardening.sql) para activar RLS, la consulta
+segura de reservas y la validación de montos.
 
 Ese script:
 

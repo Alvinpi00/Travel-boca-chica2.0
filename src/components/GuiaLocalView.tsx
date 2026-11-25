@@ -39,7 +39,7 @@ export default function GuiaLocalView() {
     <div id="guia-local-container" className="flex flex-col gap-7 max-w-5xl mx-auto">
       {/* Banner editorial a sangre — estilo referencia */}
       <div className="relative overflow-hidden rounded-[28px] h-52 md:h-72 shadow-[0_18px_40px_-16px_rgba(13,48,52,0.35)]">
-        <img
+        <img loading="lazy"
           src="/ig/ig4.jpg"
           alt="Alojamientos y playas de Boca Chica"
           className="w-full h-full object-cover"
@@ -96,7 +96,7 @@ export default function GuiaLocalView() {
             id={`guia-card-${rec.id}`}
           >
             <div className="h-44 overflow-hidden relative">
-              <img
+              <img loading="lazy"
                 src={rec.imagen}
                 alt={rec.nombre}
                 referrerPolicy="no-referrer"

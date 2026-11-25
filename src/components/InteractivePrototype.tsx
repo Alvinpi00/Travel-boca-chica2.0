@@ -19,6 +19,7 @@ import RegistroView from './RegistroView';
 import ExtrasSelector from './ExtrasSelector';
 import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares, reversalDePuntosSiCancelada } from '../lib/points';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
+import { calcularCupos, todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
 import bocaChicaImg from '../assets/images/boca_chica_boat_island_1783313997101.jpg';
 import { 
   Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
@@ -656,31 +657,27 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   }, [numAdults, numKids, selectedTour, extrasCostos, canjearPuntosActivo, profile]);
 
   // Disponibilidad real por tour + fecha + hora (los cupos ocupados no se liberan solos)
-  const availability = useMemo(() => {
-    const capacidad = selectedTour.capacidadMax || 30;
-    const ocupados = bookings
-      .filter(b => b.tourId === selectedTourId && b.fechaTour === selectedDate && b.horaSalida === selectedTime && b.estado !== 'cancelada')
-      .reduce((sum, b) => sum + b.cantidadAdultos + b.cantidadNinos, 0);
-    const solicitados = (Number(numAdults) || 0) + (Number(numKids) || 0);
-    return {
-      capacidad,
-      ocupados,
-      disponibles: Math.max(0, capacidad - ocupados),
-      solicitados,
-      suficiente: ocupados + solicitados <= capacidad,
-    };
-  }, [bookings, selectedTourId, selectedDate, selectedTime, numAdults, numKids, selectedTour.capacidadMax]);
+  const availability = useMemo(
+    () => calcularCupos(
+      bookings,
+      selectedTourId,
+      selectedDate,
+      selectedTime,
+      selectedTour.capacidadMax || 30,
+      Number(numAdults) || 0,
+      Number(numKids) || 0
+    ),
+    [bookings, selectedTourId, selectedDate, selectedTime, numAdults, numKids, selectedTour.capacidadMax]
+  );
 
-  const todayString = (() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  })();
+  const todayString = todayISO();
 
   const handleBookingReceiptSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('El comprobante no debe superar los 5 MB.', 'error');
+    const validacion = validarComprobante(file);
+    if (!validacion.ok) {
+      showToast(validacion.mensaje || 'Comprobante no válido.', 'error');
       e.target.value = '';
       return;
     }
@@ -746,7 +743,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       return;
     }
 
-    if (!selectedDate || selectedDate < todayString) {
+    if (!isValidFutureDate(selectedDate)) {
       showToast('Selecciona una fecha válida a partir de hoy.', 'error');
       return;
     }
@@ -991,8 +988,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const handleTrackReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !trackedBooking) return;
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('El comprobante no debe superar los 5 MB.', 'error');
+    const validacion = validarComprobante(file);
+    if (!validacion.ok) {
+      showToast(validacion.mensaje || 'Comprobante no válido.', 'error');
       e.target.value = '';
       return;
     }
@@ -1491,14 +1489,55 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.`, 'success');
   };
 
-  const handleSearchBooking = (e: React.FormEvent) => {
+  const handleSearchBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     setTrackError('');
     setTrackedBooking(null);
 
+    // Vía segura: función SECURITY DEFINER que solo devuelve la reserva si
+    // coinciden código y teléfono. La tabla bookings no es legible por anon.
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data, error } = await supabase.rpc('track_reserva', {
+          p_codigo: searchCode.trim(),
+          p_telefono: searchPhone.trim(),
+        });
+        if (!error && data && typeof data === 'object') {
+          const r = data as Record<string, any>;
+          setTrackedBooking({
+            id: r.id,
+            tourId: r.tourId || '',
+            fechaTour: r.fechaTour || '',
+            horaSalida: r.horaSalida || '',
+            cantidadAdultos: Number(r.cantidadAdultos ?? 1),
+            cantidadNinos: Number(r.cantidadNinos ?? 0),
+            nombreCliente: r.nombreCliente || '',
+            telefonoCliente: searchPhone.trim(),
+            estado: r.estado || 'pendiente_validacion',
+            costoTotal: Number(r.costoTotal ?? 0),
+            abono: Number(r.abono ?? 0),
+            saldoPendiente: Number(r.saldoPendiente ?? 0),
+            metodoPago: r.metodoPago || 'Yappy',
+            comprobanteName: r.comprobanteNombre || undefined,
+            mensajeConfirmacion: r.mensajeConfirmacion || undefined,
+            mensajeRechazo: r.mensajeRechazo || undefined,
+            lanchaId: r.lanchaId || undefined,
+            guiaId: r.guiaId || undefined,
+            fechaCreacion: new Date().toISOString(),
+            pagos: [],
+          } as Booking);
+          return;
+        }
+        if (error) console.warn('RPC de tracking no disponible, usando datos locales:', error.message);
+      } catch (err) {
+        console.warn('No se pudo consultar la reserva en Supabase:', err);
+      }
+    }
+
+    const telefono = searchPhone.replace(/[^\d]/g, '');
     const found = bookings.find(
-      b => b.id.toLowerCase() === searchCode.trim().toLowerCase() && 
-      b.telefonoCliente.replace(/[^\d]/g, '').includes(searchPhone.replace(/[^\d]/g, ''))
+      b => b.id.toLowerCase() === searchCode.trim().toLowerCase() &&
+      b.telefonoCliente.replace(/[^\d]/g, '') === telefono
     );
 
     if (found) {
@@ -4321,7 +4360,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   // STANDARD LOGIN VIEW
                   <div>
                     <div className="text-center mb-6 flex flex-col items-center">
-                      <img
+                      <img loading="lazy"
                         src="/ig/logo.jpg"
                         alt="Travel Boca Chica"
                         className="w-14 h-14 rounded-full object-cover mb-4 ring-2 ring-sky-200 bg-white p-1 shadow-sm"
@@ -4593,7 +4632,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       <div className="absolute inset-0">
                         <ImageCarousel
                           images={[bocaChicaImg, '/ig/ig9.jpg', '/ig/ig5.jpg', '/ig/ig6.jpg']}
-                          className="h-full w-full"
+                          alt="Lancha y paisaje del Golfo de Chiriquí desde Boca Chica"
+                          className="h-full w-full tbc-hero-media"
                           autoPlay={true}
                           autoPlayInterval={5500}
                           showControls={false}
@@ -4635,13 +4675,13 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     {/* ══════════ BIENVENIDA EDITORIAL ══════════ */}
                     <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center w-full">
                       <div className="relative h-[380px] sm:h-[480px]">
-                        <img
+                        <img loading="lazy"
                           src="/ig/ig4.jpg"
                           alt="Villas frente al mar en Boca Chica"
                           className="absolute left-0 top-0 w-[80%] h-[78%] object-cover rounded-[28px] shadow-[0_30px_60px_-30px_rgba(13,48,52,0.55)]"
                           referrerPolicy="no-referrer"
                         />
-                        <img
+                        <img loading="lazy"
                           src="/ig/ig10.jpg"
                           alt="Atardecer en el Golfo de Chiriquí"
                           className="absolute right-0 bottom-0 w-[64%] h-[62%] object-cover rounded-[28px] border-[6px] border-white shadow-[0_30px_60px_-28px_rgba(13,48,52,0.6)]"
@@ -4696,7 +4736,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               onClick={() => { setSelectedTourId(tour.id); setClientSubTab('booking_form'); }}
                               className="group relative text-left h-[400px] rounded-[28px] overflow-hidden bg-ink-900 shadow-[0_20px_45px_-22px_rgba(13,48,52,0.45)] hover:-translate-y-1 transition-all duration-300 cursor-pointer"
                             >
-                              <img
+                              <img loading="lazy"
                                 src={(tour.imagenes && tour.imagenes[0]) || tour.imagen || '/ig/ig9.jpg'}
                                 alt={tour.nombre}
                                 className="absolute inset-0 w-full h-full object-cover transition-transform duration-[700ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-105"
@@ -4784,7 +4824,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           { nombre: 'Isla Ventanas', foto: '/ig/ig6.jpg', nota: 'Playa y descanso' },
                         ].map((isla, idx) => (
                           <div key={isla.nombre} className="group relative h-60 sm:h-72 rounded-[24px] overflow-hidden bg-ink-900">
-                            <img src={isla.foto} alt={isla.nombre} className="w-full h-full object-cover transition-transform duration-[700ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-105" referrerPolicy="no-referrer" />
+                            <img loading="lazy" src={isla.foto} alt={isla.nombre} className="w-full h-full object-cover transition-transform duration-[700ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-105" referrerPolicy="no-referrer" />
                             <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(13,48,52,.05) 30%, rgba(13,48,52,.9) 100%)' }} />
                             <span className="absolute top-4 left-4 font-mono text-[10px] tracking-[0.2em] text-white/70">0{idx + 1}</span>
                             <div className="absolute bottom-4 left-4 right-4">
@@ -4800,7 +4840,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 pb-16 sm:pb-20 w-full">
                       <div className="grid lg:grid-cols-2 rounded-[32px] overflow-hidden bg-white border border-slate-100 shadow-[0_30px_70px_-40px_rgba(13,48,52,0.45)]">
                         <div className="relative min-h-[300px] lg:min-h-[360px]">
-                          <img src="/ig/ig4.jpg" alt="Alojamiento en Boca Chica" className="absolute inset-0 w-full h-full object-cover" referrerPolicy="no-referrer" />
+                          <img loading="lazy" src="/ig/ig4.jpg" alt="Alojamiento en Boca Chica" className="absolute inset-0 w-full h-full object-cover" referrerPolicy="no-referrer" />
                           <span className="absolute top-5 left-5 inline-flex items-center gap-2 text-[10px] font-display font-semibold uppercase tracking-[0.16em] text-white bg-white/15 border border-white/25 rounded-full px-3.5 py-1.5 backdrop-blur-md">
                             Guía local
                           </span>
@@ -4849,7 +4889,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               rel="noopener noreferrer"
                               className="group relative aspect-square rounded-2xl overflow-hidden ring-1 ring-white/10"
                             >
-                              <img
+                              <img loading="lazy"
                                 src={src}
                                 alt="Foto de Instagram de Travel Boca Chica"
                                 className="w-full h-full object-cover transition-transform duration-[600ms] group-hover:scale-110 opacity-90 group-hover:opacity-100"
@@ -4887,7 +4927,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white animate-fade-in">
                     {/* Portada editorial del catálogo */}
                     <section data-reveal className="relative h-[280px] sm:h-[340px] overflow-hidden bg-ink-900">
-                      <img
+                      <img loading="lazy"
                         src="/ig/ig9.jpg"
                         alt="Lancha navegando el Golfo de Chiriquí"
                         className="absolute inset-0 w-full h-full object-cover"
@@ -4917,6 +4957,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       <div className="w-full h-full transition-transform duration-[600ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-[1.05]">
                         <ImageCarousel
                           images={tour.imagenes || (tour.imagen ? [tour.imagen] : [])}
+                          alt={`Fotos del tour ${tour.nombre}`}
                           className="h-full w-full"
                           autoPlay={true}
                           autoPlayInterval={4500}
@@ -5340,7 +5381,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         />
                         <div className="flex items-center gap-3 w-full px-2">
                           {bookingReceiptUrl.startsWith('data:image') ? (
-                            <img src={bookingReceiptUrl} alt="Vista previa del comprobante" className="h-12 w-12 rounded-lg object-cover border border-slate-200 shrink-0" />
+                            <img loading="lazy" src={bookingReceiptUrl} alt="Vista previa del comprobante" className="h-12 w-12 rounded-lg object-cover border border-slate-200 shrink-0" />
                           ) : (
                             <span className="h-12 w-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
                               <Upload size={18} className={bookingReceiptName ? 'text-emerald-600' : 'text-sky-500'} />
@@ -7103,7 +7144,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                    ) : (
                                      <div className="flex flex-col gap-2">
                                        <div className="relative border rounded-lg overflow-hidden bg-slate-100 max-h-[160px] flex items-center justify-center group">
-                                         <img 
+                                         <img loading="lazy" 
                                            src={selectedValidationBooking.comprobanteUrl} 
                                            alt="Comprobante de pago" 
                                            className="object-contain max-h-[150px] w-full"
@@ -7674,7 +7715,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                    ) : (
                                      <div className="flex flex-col gap-2">
                                        <div className="relative border rounded-lg overflow-hidden bg-slate-100 max-h-[160px] flex items-center justify-center group">
-                                         <img 
+                                         <img loading="lazy" 
                                            src={selectedValidationBooking.comprobanteUrl} 
                                            alt="Comprobante de pago" 
                                            className="object-contain max-h-[150px] w-full"
@@ -8681,7 +8722,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <div className="grid grid-cols-4 gap-1.5 mt-1 pt-1.5">
                               {newTourImages.map((img, index) => (
                                 <div key={index} className="relative aspect-[4/3] rounded border border-slate-100 overflow-hidden bg-slate-100 group">
-                                  <img src={img} className="w-full h-full object-cover" alt="" />
+                                  <img loading="lazy" src={img} className="w-full h-full object-cover" alt="" />
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -9117,7 +9158,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                     </div>
                                   ) : p.comprobanteUrl ? (
                                     <div className="mt-1 relative border rounded overflow-hidden bg-slate-100 aspect-video flex items-center justify-center group shadow-sm">
-                                      <img 
+                                      <img loading="lazy" 
                                         src={p.comprobanteUrl} 
                                         alt={p.comprobanteName} 
                                         className="object-contain max-h-full max-w-full"
@@ -10745,7 +10786,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </a>
                   </div>
                 ) : (
-                  <img
+                  <img loading="lazy"
                     src={lightboxUrl}
                     alt={lightboxTitle || 'Comprobante'}
                     className="max-h-[65vh] max-w-full object-contain rounded-lg border border-slate-800 shadow-2xl"

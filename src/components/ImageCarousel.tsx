@@ -9,6 +9,7 @@ interface ImageCarouselProps {
   className?: string;
   showControls?: boolean;
   showIndicators?: boolean;
+  alt?: string;
 }
 
 export const ImageCarousel: React.FC<ImageCarouselProps> = ({
@@ -17,7 +18,8 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
   autoPlayInterval = 4000,
   className = "h-48 w-full",
   showControls = true,
-  showIndicators = true
+  showIndicators = true,
+  alt = 'Paisaje de Boca Chica y el Golfo de Chiriquí',
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [direction, setDirection] = useState(0); // -1 for left, 1 for right
@@ -116,8 +118,9 @@ export const ImageCarousel: React.FC<ImageCarouselProps> = ({
             animate="center"
             exit="exit"
             className="w-full h-full object-cover pointer-events-none"
+            loading={currentIndex === 0 ? 'eager' : 'lazy'}
             referrerPolicy="no-referrer"
-            alt={`Imagen ${currentIndex + 1}`}
+            alt={alt}
           />
         </AnimatePresence>
       </div>

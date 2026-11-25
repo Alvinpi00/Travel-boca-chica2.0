@@ -275,6 +275,16 @@ h1, h2, h3, h4, h5, h6 {
   outline-offset: 2px;
 }
 
+/* Hero cinematográfico: movimiento muy lento, solo transform */
+@keyframes tbc-kenburns {
+  from { transform: scale(1.01) translate3d(0, 0, 0); }
+  to { transform: scale(1.09) translate3d(-1%, -1%, 0); }
+}
+.tbc-hero-media {
+  animation: tbc-kenburns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
 /* Scroll reveal progresivo (Intersection Observer en App.tsx) */
 .tbc-reveal {
   opacity: 0;

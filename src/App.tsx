@@ -13,6 +13,7 @@ const FOOTER_IG_SHOTS = ['/ig/ig9.jpg', '/ig/ig6.jpg', '/ig/ig11.jpg', '/ig/ig5.
 export default function App() {
   const [showLoginPortal, setShowLoginPortal] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
 
   // Scroll reveal ligero: solo transform/opacity y una sola observación por elemento
   useEffect(() => {
@@ -40,7 +41,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 24);
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollProgress(max > 0 ? Math.min(100, (window.scrollY / max) * 100) : 0);
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -59,6 +64,7 @@ export default function App() {
 
       {/* ══════════ HEADER OSCURO ══════════ */}
       <header className={`sticky top-0 z-50 bg-ink-900 text-white transition-shadow duration-300 ${scrolled ? 'shadow-[0_18px_40px_-20px_rgba(13,48,52,0.95)]' : 'shadow-[0_6px_18px_-14px_rgba(13,48,52,0.7)]'}`}>
+        <div className="absolute bottom-0 left-0 h-[2px] bg-sky-300/90 transition-[width] duration-150 ease-out" style={{ width: `${scrollProgress}%` }} />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-[72px] gap-4">
             {/* Marca */}
@@ -69,7 +75,7 @@ export default function App() {
               {(() => {
                 const logoUrl = (import.meta.env.VITE_LOGO_URL as string) || '/ig/logo.jpg';
                 return logoUrl ? (
-                  <img
+                  <img loading="lazy"
                     src={logoUrl}
                     alt="Travel Boca Chica"
                     className="h-12 w-12 shrink-0 rounded-full object-contain bg-white ring-2 ring-sky-300/60 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.6)] p-[3px]"
@@ -150,7 +156,7 @@ export default function App() {
           <div className="flex flex-col md:flex-row gap-8 md:gap-12 justify-between">
             <div className="max-w-md">
               <div className="flex items-center gap-3">
-                <img
+                <img loading="lazy"
                   src="/ig/logo.jpg"
                   alt="Travel Boca Chica"
                   className="h-11 w-11 rounded-xl object-contain bg-white/95 p-1 shadow-lg"
@@ -199,7 +205,7 @@ export default function App() {
                     rel="noopener noreferrer"
                     className="w-20 h-20 rounded-xl overflow-hidden ring-1 ring-white/10 group"
                   >
-                    <img
+                    <img loading="lazy"
                       src={src}
                       alt="Instagram Travel Boca Chica"
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110 opacity-90 group-hover:opacity-100"

@@ -1,0 +1,65 @@
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => localStorage.clear());
+});
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+async function irAlFormulario(page: import('@playwright/test').Page) {
+  await page.goto('/');
+  await page.locator('#client-subtab-catalog').first().click();
+  await page.locator('[id^="btn-tour-reserve-"]').first().click();
+}
+
+test('rechaza fecha pasada aunque exista comprobante', async ({ page }) => {
+  await irAlFormulario(page);
+  await page.fill('#client-form-name', 'Ana Prueba');
+  await page.fill('#client-form-phone', '+507 6688-1234');
+  await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
+  await page.locator('#client-form-date').fill('2020-01-01');
+  await expect(page.locator('#client-form-date')).toHaveJSProperty('validity.valid', false);
+  await page.locator('#btn-client-form-submit').click();
+
+  // La validación nativa (min) bloquea el envío antes de llegar al servlet
+  await expect(page.locator('#success-booking-id')).toHaveCount(0);
+});
+
+test('rechaza comprobante con formato inválido', async ({ page }) => {
+  await irAlFormulario(page);
+  await page.locator('#client-form-receipt').setInputFiles({ name: 'nota.txt', mimeType: 'text/plain', buffer: Buffer.from('no es imagen') });
+
+  await expect(page.locator('#custom-toast-container')).toContainText('Formato no válido');
+  await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
+});
+
+test('impide reservar cuando no hay cupos suficientes', async ({ page }) => {
+  await irAlFormulario(page);
+  await page.fill('#client-form-adults', '20');
+  await expect(page.locator('#client-form-availability')).toContainText('cupos disponibles');
+  await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
+});
+
+test('la consulta exige código y teléfono exactos', async ({ page }) => {
+  await irAlFormulario(page);
+  await page.fill('#client-form-name', 'Ana Consulta');
+  await page.fill('#client-form-phone', '+507 6688-4321');
+  await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
+  await page.locator('#btn-client-form-submit').click();
+  await expect(page.locator('#success-booking-id')).toBeVisible();
+  const id = (await page.locator('#success-booking-id').innerText()).trim();
+
+  await page.locator('#btn-goto-track-success').click();
+  await page.fill('#search-booking-code', id);
+  await page.fill('#search-booking-phone', '+507 1111-1111');
+  await page.locator('#btn-search-booking-submit').click();
+  await expect(page.getByText('No se encontró ninguna reserva')).toBeVisible();
+
+  await page.fill('#search-booking-phone', '+507 6688-4321');
+  await page.locator('#btn-search-booking-submit').click();
+  await expect(page.locator('#tracked-booking-result')).toBeVisible();
+});
