@@ -37,6 +37,7 @@ interface InteractivePrototypeProps {
   showLoginPortal?: boolean;
   onOpenLoginPortal?: () => void;
   onCloseLoginPortal?: () => void;
+  onPersonaChange?: (persona: string) => void;
 }
 
 export default function InteractivePrototype(props: InteractivePrototypeProps = {}) {
@@ -110,6 +111,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
   // Current persona in simulation
   const [persona, setPersona] = useState<'cliente_invitado' | 'aliado' | 'cliente' | 'operador' | 'administrador'>('cliente_invitado');
+
+  useEffect(() => {
+    props.onPersonaChange?.(persona);
+  }, [persona, props.onPersonaChange]);
 
   // Login credentials and portal state (prop so the footer can open it)
   const [loginPortalOpenInternal, setLoginPortalOpenInternal] = useState(false);

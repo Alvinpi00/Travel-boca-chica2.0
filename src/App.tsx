@@ -12,6 +12,7 @@ const FOOTER_IG_SHOTS = ['/ig/ig9.jpg', '/ig/ig6.jpg', '/ig/ig11.jpg', '/ig/ig5.
 
 export default function App() {
   const [showLoginPortal, setShowLoginPortal] = useState(false);
+  const [persona, setPersona] = useState<string>('cliente_invitado');
   const [scrolled, setScrolled] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
 
@@ -119,14 +120,16 @@ export default function App() {
               >
                 <TikTokIcon size={17} />
               </a>
-              <button
-                onClick={goToTours}
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-300 text-ink-900 hover:bg-white font-display font-semibold uppercase tracking-[0.06em] text-[11px] sm:text-sm px-3.5 sm:px-5 py-2.5 transition-colors cursor-pointer"
-              >
-                <span className="hidden sm:inline">Ver tours</span>
-                <span className="sm:hidden">Tours</span>
-                <ArrowRight size={15} />
-              </button>
+              {!['administrador', 'operador', 'aliado'].includes(persona) && (
+                <button
+                  onClick={goToTours}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-sky-300 text-ink-900 hover:bg-white font-display font-semibold uppercase tracking-[0.06em] text-[11px] sm:text-sm px-3.5 sm:px-5 py-2.5 transition-colors cursor-pointer"
+                >
+                  <span className="hidden sm:inline">Ver tours</span>
+                  <span className="sm:hidden">Tours</span>
+                  <ArrowRight size={15} />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -140,6 +143,7 @@ export default function App() {
             showLoginPortal={showLoginPortal}
             onOpenLoginPortal={() => setShowLoginPortal(true)}
             onCloseLoginPortal={() => setShowLoginPortal(false)}
+            onPersonaChange={setPersona}
           />
         </div>
       </main>
