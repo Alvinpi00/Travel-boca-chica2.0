@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, MailOpen, ShieldAlert } from 'lucide-react';
+import { AlertCircle, CheckCircle2, MailOpen, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 type TipoToast = 'success' | 'error' | 'warning' | 'info';
@@ -14,6 +14,7 @@ export default function RegistroView({ onRegistroExitoso, onToast }: RegistroVie
   const [telefono, setTelefono] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [verPass, setVerPass] = useState(false);
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -164,27 +165,47 @@ export default function RegistroView({ onRegistroExitoso, onToast }: RegistroVie
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-slate-500 mb-1">Contraseña</label>
-            <input
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-400 transition-all"
-              id="reg-password"
-              required
-            />
+            <div className="relative">
+              <input
+                type={verPass ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 p-3 pr-11 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-400 transition-all"
+                id="reg-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setVerPass(v => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-sky-700 hover:bg-sky-50 cursor-pointer"
+                aria-label={verPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              >
+                {verPass ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-500 mb-1">Confirmar Contraseña</label>
-            <input
-              type="password"
-              placeholder="••••••••"
-              value={passwordConfirm}
-              onChange={(e) => setPasswordConfirm(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-400 transition-all"
-              id="reg-password-confirm"
-              required
-            />
+            <div className="relative">
+              <input
+                type={verPass ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={passwordConfirm}
+                onChange={(e) => setPasswordConfirm(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 p-3 pr-11 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-400 transition-all"
+                id="reg-password-confirm"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setVerPass(v => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-sky-700 hover:bg-sky-50 cursor-pointer"
+                aria-label={verPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              >
+                {verPass ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
         </div>
 

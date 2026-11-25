@@ -29,7 +29,8 @@ import {
   LogOut, Phone, Inbox, UserPlus, FileText, Anchor,
   Ship, UsersRound, Trash2, Lock, Unlock, File, Package, Ban, Edit2,
   Database, Copy, X, Server, HelpCircle, Check, WifiOff, ChevronDown, Download,
-  PlusCircle, XCircle, Home, Store, Crown, MapPinned, UserCog, Instagram, ArrowRight
+  PlusCircle, XCircle, Home, Store, Crown, MapPinned, UserCog, Instagram, ArrowRight,
+  EyeOff
 } from 'lucide-react';
 
 interface InteractivePrototypeProps {
@@ -124,7 +125,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const openForgotPassword = () => {
     setShowForgotPassword(true);
     setForgotPasswordStep('email');
-    setForgotPasswordCode('');
     setLoginError('');
   };
   const [loginEmail, setLoginEmail] = useState('');
@@ -138,12 +138,12 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
   const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false);
   const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
-  const [forgotPasswordStep, setForgotPasswordStep] = useState<'email' | 'enlace' | 'code' | 'new_password'>('email');
-  const [forgotPasswordCode, setForgotPasswordCode] = useState('');
+  const [forgotPasswordStep, setForgotPasswordStep] = useState<'email' | 'enlace' | 'new_password'>('email');
 
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
   const [resetPasswordValue, setResetPasswordValue] = useState('');
   const [verContrasena, setVerContrasena] = useState(false);
+  const [verLoginPass, setVerLoginPass] = useState(false);
   const [resetPasswordConfirmValue, setResetPasswordConfirmValue] = useState('');
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
 
@@ -316,6 +316,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setClientSubTab('about');
     closeLoginPortal();
     showToast('Sesión cerrada correctamente.', 'info');
+  };
+
+  const mensajeErrorCorreo = (error: any): string => {
+    const msg = String(error?.message || error || '');
+    if (/rate limit|too many|429|email/i.test(msg) && /limit|many|429/i.test(msg)) {
+      return 'Supabase limita el envío de correos en el plan actual. Espera unos minutos antes de volver a intentarlo (o configura un SMTP propio para quitar el límite).';
+    }
+    return msg || 'No se pudo enviar el correo.';
   };
 
   const showConfirm = (title: string, message: string, onConfirm: () => void, onCancel?: () => void) => {
@@ -3833,6 +3841,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       setShowForgotPassword(true);
       setForgotPasswordStep('new_password');
       window.history.replaceState({}, document.title, window.location.pathname);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      requestAnimationFrame(() => {
+        document.getElementById('login-portal')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
     };
     const params = new URLSearchParams(window.location.search);
     const esRecuperacion = window.location.hash.includes('type=recovery') || params.get('type') === 'recovery';
@@ -3846,6 +3858,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       abrirCambioContrasena();
     }
   }, []);
+
+  // Mantén el portal visible al avanzar entre pasos de recuperación
+  useEffect(() => {
+    if (!showForgotPassword) return;
+    requestAnimationFrame(() => {
+      document.getElementById('login-portal')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+  }, [forgotPasswordStep, showForgotPassword]);
 
   // Perfiles de clientes para que administrador/operador/aliado vean sus puntos
   useEffect(() => {
@@ -4574,7 +4594,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               });
 
                               if (error) {
-                                setLoginError(error.message);
+                                setLoginError(mensajeErrorCorreo(error));
                               } else {
                                 setForgotPasswordStep('enlace');
                                 showToast('Te enviamos un enlace de recuperación. Revisa tu correo.', 'success');
@@ -4635,16 +4655,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         )}
 
                         <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-[11px] text-slate-500 leading-relaxed">
-                          ¿No te llegó? Revisa la carpeta de spam o solicita otro enlace. Si tu correo incluye un código de 6 dígitos en vez de un enlace, también puedes usarlo.
+                          ¿No te llegó? Revisa la carpeta de spam o solicita otro enlace. El enlace vence en poco tiempo; si no funciona, pide uno nuevo.
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setForgotPasswordStep('code')}
-                          className="w-full py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors cursor-pointer"
-                        >
-                          Tengo un código de 6 dígitos
-                        </button>
                         <button
                           type="button"
                           onClick={async () => {
@@ -4654,7 +4667,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
                                 redirectTo: window.location.origin
                               });
-                              if (error) setLoginError(error.message);
+                              if (error) setLoginError(mensajeErrorCorreo(error));
                               else showToast('Te reenviamos el enlace. Revisa tu correo.', 'info');
                             } catch (err) {
                               setLoginError('Error al reenviar el enlace.');
@@ -4667,120 +4680,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         >
                           {forgotPasswordLoading ? 'Reenviando...' : 'Reenviar enlace'}
                         </button>
-                      </div>
-                    )}
-
-                    {forgotPasswordStep === 'code' && (
-                      <div>
-                        <div className="text-center mb-6">
-                          <div className="w-12 h-12 bg-blue-50 text-blue-600 border border-blue-200 rounded-full flex items-center justify-center mx-auto mb-3">
-                            <Lock size={20} />
-                          </div>
-                          <h3 className="font-bold text-lg text-slate-950 font-sans">Verifica tu correo</h3>
-                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Si tu correo trae un código de 6 dígitos, ingrésalo aquí. Si trae un enlace, ábrelo en este navegador.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setForgotPasswordStep('enlace')}
-                            className="mt-2 text-[11px] font-bold text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
-                          >
-                            Ver instrucciones del enlace
-                          </button>
-                        </div>
-
-                        {loginError && (
-                          <div className="p-3 bg-rose-50 text-rose-800 border border-rose-100 rounded-lg text-xs mb-4 flex gap-1.5 items-start">
-                            <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                            <span className="font-medium">{loginError}</span>
-                          </div>
-                        )}
-
-                        <form onSubmit={async (e) => {
-                          e.preventDefault();
-                          setLoginError('');
-
-                          if (!forgotPasswordCode.trim() || forgotPasswordCode.trim().length < 6) {
-                            setLoginError('Por favor, ingresa el código de 6 dígitos completo.');
-                            return;
-                          }
-
-                          if (isSupabaseConfigured && supabase) {
-                            setForgotPasswordLoading(true);
-                            try {
-                              const { data, error } = await supabase.auth.verifyOtp({
-                                email: forgotPasswordEmail.trim(),
-                                token: forgotPasswordCode.trim(),
-                                type: 'recovery'
-                              });
-
-                              if (error) {
-                                setLoginError(error.message === 'Token has expired' || error.message.includes('invalid') ? 'El código ingresado es incorrecto o ha expirado. Por favor, solicite uno nuevo o inténtelo de nuevo.' : error.message);
-                              } else if (data.session) {
-                                setForgotPasswordStep('new_password');
-                                showToast('Código verificado con éxito. Establece tu nueva contraseña.', 'success');
-                              } else {
-                                setLoginError('Ocurrió un error inesperado al verificar el código.');
-                              }
-                            } catch (err: any) {
-                              console.error('Error verifying recovery code:', err);
-                              setLoginError('Ocurrió un error inesperado al verificar el código.');
-                            } finally {
-                              setForgotPasswordLoading(false);
-                            }
-                          } else {
-                            setLoginError('Supabase no está configurado.');
-                          }
-                        }} className="flex flex-col gap-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">Código de 6 dígitos</label>
-                            <input 
-                              type="text" 
-                              maxLength={6}
-                              placeholder="000000"
-                              value={forgotPasswordCode}
-                              onChange={(e) => setForgotPasswordCode(e.target.value.replace(/\D/g, ''))}
-                              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-center tracking-widest text-lg font-bold text-slate-800 font-mono"
-                              required
-                            />
-                          </div>
-
-                          <button
-                            type="submit"
-                            disabled={forgotPasswordLoading}
-                            className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow"
-                          >
-                            <Check size={14} />
-                            {forgotPasswordLoading ? 'Verificando código...' : 'Verificar código'}
-                          </button>
-                        </form>
-
-                        <div className="mt-4 text-center">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              setLoginError('');
-                              setForgotPasswordLoading(true);
-                              try {
-                                const { error } = await supabase.auth.resetPasswordForEmail(forgotPasswordEmail.trim(), {
-                                  redirectTo: window.location.origin
-                                });
-                                if (error) {
-                                  setLoginError(error.message);
-                                } else {
-                                  showToast('Te reenviamos el enlace. Revisa tu correo.', 'info');
-                                }
-                              } catch (err) {
-                                setLoginError('Error al reenviar el código.');
-                              } finally {
-                                setForgotPasswordLoading(false);
-                              }
-                            }}
-                            className="text-blue-600 hover:text-blue-800 font-bold transition-colors text-xs"
-                          >
-                            ¿No recibiste nada? Reenviar enlace
-                          </button>
-                        </div>
                       </div>
                     )}
 
@@ -4856,8 +4755,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                 setPendienteStaffLogin(null);
                                 setCambioContrasenaForzado(false);
                                 setForgotPasswordStep('email');
-                                setForgotPasswordCode('');
-                                setForgotPasswordEmail('');
+                                                            setForgotPasswordEmail('');
                                 setResetPasswordValue('');
                                 setResetPasswordConfirmValue('');
                                 setVerContrasena(false);
@@ -4866,8 +4764,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               } else {
                                 await supabase.auth.signOut();
                                 setForgotPasswordStep('email');
-                                setForgotPasswordCode('');
-                                setForgotPasswordEmail('');
+                                                            setForgotPasswordEmail('');
                                 setResetPasswordValue('');
                                 setResetPasswordConfirmValue('');
                                 setVerContrasena(false);
@@ -4890,9 +4787,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               <button
                                 type="button"
                                 onClick={() => setVerContrasena(v => !v)}
-                                className="text-[10px] font-bold text-sky-700 hover:text-sky-900 cursor-pointer"
+                                className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-sky-700 hover:bg-sky-50 cursor-pointer"
+                                aria-label={verContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                               >
-                                {verContrasena ? 'Ocultar' : 'Mostrar'}
+                                {verContrasena ? <EyeOff size={15} /> : <Eye size={15} />}
                               </button>
                             </div>
                             <div className="relative">
@@ -4971,8 +4869,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           setLoginError('');
                           setForgotPasswordSuccess(false);
                           setForgotPasswordStep('email');
-                          setForgotPasswordCode('');
-                        }}
+                                              }}
                         className="text-slate-600 hover:text-slate-900 text-xs font-bold transition-colors cursor-pointer"
                       >
                         ← Regresar al inicio de sesión
@@ -5138,14 +5035,24 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         <div className="flex justify-between items-center mb-1">
                           <label className="block text-xs font-semibold text-slate-600">Contraseña</label>
                         </div>
-                        <input 
-                          type="password" 
-                          placeholder="••••••••"
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          className="w-full bg-white border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
-                          required
-                        />
+                        <div className="relative">
+                          <input
+                            type={verLoginPass ? 'text' : 'password'}
+                            placeholder="••••••••"
+                            value={loginPassword}
+                            onChange={(e) => setLoginPassword(e.target.value)}
+                            className="w-full bg-white border border-slate-200 p-3 pr-11 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setVerLoginPass(v => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-sky-700 hover:bg-sky-50 cursor-pointer"
+                            aria-label={verLoginPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                          >
+                            {verLoginPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
                       </div>
 
                       <button
