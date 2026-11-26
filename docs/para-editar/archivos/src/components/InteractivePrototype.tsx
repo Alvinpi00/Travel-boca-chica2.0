@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Tour, Lancha, Guia, Booking, BookingStatus, Client, Pago, SelectedExtra, Profile, 
   LoyaltyTransaction, Island, TourExtra, PaymentMethod, TourPublicationStatus,
@@ -3874,6 +3874,89 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setClientEmail(prev => prev || profile.email || '');
     setClientPhone(prev => prev || profile.telefono || '');
   }, [profile?.id, profile?.nombre, profile?.email, profile?.telefono]);
+
+  // Restaura la sesión activa al recargar la página (cliente u operativo).
+  const sesionRestaurada = useRef(false);
+  useEffect(() => {
+    if (sesionRestaurada.current) return;
+    sesionRestaurada.current = true;
+    if (!isSupabaseConfigured || !supabase) return;
+    if (window.location.hash.includes('type=recovery') || window.location.search.includes('code=')) return;
+
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const userId = session?.user?.id;
+        if (!userId) return;
+
+        const { data: perfil } = await supabase
+          .from('profiles')
+          .select('id, nombre, telefono, email, rol, activo, puntos_totales, debe_cambiar_contrasena, created_at')
+          .eq('id', userId)
+          .maybeSingle();
+        if (!perfil || (perfil as any).activo === false) {
+          await supabase.auth.signOut();
+          return;
+        }
+
+        const rol = (perfil as any).rol || 'cliente';
+        const datosPerfil: Profile = {
+          id: perfil.id,
+          nombre: (perfil as any).nombre ?? null,
+          telefono: (perfil as any).telefono ?? null,
+          email: perfil.email,
+          rol,
+          activo: (perfil as any).activo ?? true,
+          puntosTotales: (perfil as any).puntos_totales ?? 0,
+          debeCambiarContrasena: (perfil as any).debe_cambiar_contrasena === true,
+          createdAt: (perfil as any).created_at ?? undefined,
+        };
+
+        if (datosPerfil.debeCambiarContrasena) {
+          setPendienteStaffLogin({ rol, perfil: datosPerfil });
+          setCambioContrasenaForzado(true);
+          setShowForgotPassword(true);
+          setForgotPasswordStep('new_password');
+          setForgotPasswordEmail(perfil.email);
+          return;
+        }
+
+        setProfile(datosPerfil);
+        setPersona(rol as typeof persona);
+        setClientSubTab(rol === 'cliente' ? 'mis_puntos' : 'about');
+        if (rol !== 'cliente') {
+          setOperatorSubTab('dashboard');
+          setAdminSubTab('dashboard');
+        }
+
+        try {
+          const { data: txs } = await supabase
+            .from('loyalty_transactions')
+            .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at, fecha_caducidad')
+            .eq('user_id', userId)
+            .order('created_at.desc')
+            .limit(100);
+          setLoyaltyTransactions(
+            ((txs || []) as any[]).map((t: any) => ({
+              id: t.id,
+              userId: t.user_id,
+              bookingId: t.booking_id,
+              puntos: t.puntos,
+              tipo: t.tipo,
+              descripcion: t.descripcion || '',
+              createdAt: t.created_at || new Date().toISOString(),
+              fechaCaducidad: t.fecha_caducidad || null,
+            }))
+          );
+          void sincronizarPuntosVigentes(userId);
+        } catch (err) {
+          console.warn('No se pudo restaurar el historial de puntos:', err);
+        }
+      } catch (err) {
+        console.warn('No se pudo restaurar la sesión:', err);
+      }
+    })();
+  }, []);
 
   // Recuperación de contraseña: detectar el enlace del correo (hash o code PKCE)
   useEffect(() => {
