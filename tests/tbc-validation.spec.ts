@@ -45,7 +45,7 @@ test('rechaza comprobante con formato inválido', async ({ page }) => {
 test('impide avanzar cuando no hay cupos suficientes', async ({ page }) => {
   await irAlFormulario(page);
   await page.fill('#client-form-adults', '20');
-  await expect(page.locator('#client-form-availability')).toContainText('cupos disponibles');
+  await expect(page.locator('#client-form-availability')).toContainText('No hay cupos suficientes');
   await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
 
   await expect(page.locator('#client-form-name')).toHaveCount(0);

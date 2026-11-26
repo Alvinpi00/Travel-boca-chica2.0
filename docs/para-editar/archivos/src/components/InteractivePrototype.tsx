@@ -5563,9 +5563,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             setSelectedTourId(tour.id);
                             setBorradorCodigo(generarCodigoReserva());
                             if (profile) {
-                              setClientName(profile.nombre || '');
+                              const ficha = clients.find(c => c.email === profile.email);
+                              setClientName(profile.nombre || ficha?.nombre || '');
                               setClientEmail(profile.email || '');
-                              setClientPhone(profile.telefono || '');
+                              setClientPhone(profile.telefono || ficha?.telefono || '');
                             }
                             setBookingStep(0);
                             setClientSubTab('booking_form');
@@ -5663,23 +5664,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                     </div>
 
-                    <div className={`rounded-2xl border px-4 py-3 flex flex-col gap-2 ${availability.suficiente ? 'bg-emerald-50 border-emerald-100 text-emerald-900' : 'bg-rose-50 border-rose-100 text-rose-900'}`} id="client-form-availability">
-                      <div className="flex items-center gap-2 text-[11px]">
-                        {availability.suficiente ? <CheckCircle2 size={15} className="shrink-0" /> : <AlertCircle size={15} className="shrink-0" />}
-                        <span>
-                          <strong>{availability.disponibles} cupos disponibles</strong> de {availability.capacidad} para el {selectedDate} a las {selectedTime}
-                          {availability.sinLanchas
-                            ? ' — No hay lanchas disponibles para esa salida'
-                            : !availability.suficiente && ' — reduce los pasajeros o elige otra salida'}
-                        </span>
+                    {!availability.suficiente && (
+                      <div className="rounded-2xl border px-4 py-3 bg-rose-50 border-rose-100 text-rose-900" id="client-form-availability">
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <AlertCircle size={15} className="shrink-0" />
+                          <span>
+                            {availability.sinLanchas
+                              ? 'No hay lanchas disponibles para esa salida. Elige otra fecha u hora.'
+                              : 'No hay cupos suficientes para los pasajeros indicados. Reduce la cantidad o elige otra salida.'}
+                          </span>
+                        </div>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-white/70 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${availability.suficiente ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                          style={{ width: `${availability.capacidad ? Math.min(100, (availability.ocupados / availability.capacidad) * 100) : 0}%` }}
-                        />
-                      </div>
-                    </div>
+                    )}
 
                      <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
                       <div>
@@ -11361,9 +11357,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       setTourDetalle(null);
                       setBorradorCodigo(generarCodigoReserva());
                       if (profile) {
-                        setClientName(profile.nombre || '');
+                        const ficha = clients.find(c => c.email === profile.email);
+                        setClientName(profile.nombre || ficha?.nombre || '');
                         setClientEmail(profile.email || '');
-                        setClientPhone(profile.telefono || '');
+                        setClientPhone(profile.telefono || ficha?.telefono || '');
                       }
                       setBookingStep(0);
                       setClientSubTab('booking_form');

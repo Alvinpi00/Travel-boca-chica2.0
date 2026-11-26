@@ -165,7 +165,13 @@ SET search_path = public
 AS $$
 BEGIN
   INSERT INTO public.profiles (id, nombre, telefono, email, rol)
-  VALUES (new.id, NULL, NULL, new.email, 'cliente');
+  VALUES (
+    new.id,
+    nullif(new.raw_user_meta_data->>'nombre', ''),
+    nullif(new.raw_user_meta_data->>'telefono', ''),
+    new.email,
+    'cliente'
+  );
   RETURN new;
 END;
 $$;
