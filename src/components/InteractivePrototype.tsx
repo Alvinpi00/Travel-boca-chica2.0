@@ -16,7 +16,7 @@ import MisPuntosView from './MisPuntosView';
 import RegistroView from './RegistroView';
 import MiniProfile from './MiniProfile';
 import ExtrasSelector from './ExtrasSelector';
-import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares, reversalDePuntosSiCancelada } from '../lib/points';
+import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares } from '../lib/points';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
 import { todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
 import { useScrollHeader } from '../hooks/useScrollHeader';
@@ -1873,6 +1873,97 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
   };
 
+  // Devuelve los puntos canjeados y revierte los ganados cuando se cancela una reserva.
+  const devolverPuntosReserva = async (booking: Booking) => {
+    const puntosUsados = booking.puntosUsados || 0;
+    const puntosGanados = booking.puntosGanados || 0;
+    if (puntosUsados <= 0 && puntosGanados <= 0) return;
+
+    let ownerId = booking.userId || '';
+    let ownerFila: any = null;
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const campos = 'id, nombre, telefono, email, rol, activo, puntos_totales';
+        const email = String(booking.emailCliente || '').trim().toLowerCase();
+        const tel = String(booking.telefonoCliente || '').replace(/\D/g, '');
+        if (ownerId) {
+          const { data } = await supabase.from('profiles').select(campos).eq('id', ownerId).maybeSingle();
+          if (data) ownerFila = data; else ownerId = '';
+        }
+        if (!ownerId && email) {
+          const { data } = await supabase.from('profiles').select(campos).ilike('email', email).maybeSingle();
+          if (data) { ownerFila = data; ownerId = data.id; }
+        }
+        if (!ownerId && tel) {
+          const { data } = await supabase.from('profiles').select(campos);
+          ownerFila = (data || []).find((p: any) => String(p.telefono || '').replace(/\D/g, '') === tel) || null;
+          if (ownerFila) ownerId = ownerFila.id;
+        }
+      } catch (err) {
+        console.warn('No se pudo resolver el dueño para devolver puntos:', err);
+      }
+    }
+    if (!ownerId) return;
+
+    const movimientos: LoyaltyTransaction[] = [];
+    if (puntosGanados > 0) {
+      movimientos.push({
+        id: 'tx-rev-' + Date.now(),
+        userId: ownerId,
+        bookingId: booking.id,
+        puntos: -puntosGanados,
+        tipo: 'reverso',
+        descripcion: `Puntos revertidos por cancelación de la reserva ${booking.id}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (puntosUsados > 0) {
+      movimientos.push({
+        id: 'tx-dev-' + Date.now(),
+        userId: ownerId,
+        bookingId: booking.id,
+        puntos: puntosUsados,
+        tipo: 'ajuste',
+        descripcion: `Puntos devueltos por cancelación de la reserva ${booking.id}`,
+        createdAt: new Date().toISOString(),
+        fechaCaducidad: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
+      });
+    }
+    const delta = puntosUsados - puntosGanados;
+    if (profile?.id === ownerId) {
+      setProfile(prev => prev ? { ...prev, puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta) } : prev);
+    }
+    setEquipoPerfiles(prev => prev.map(p => p.id === ownerId
+      ? { ...p, puntosTotales: Math.max(0, (p.puntosTotales || 0) + delta) }
+      : p));
+    setLoyaltyTransactions(prev => [...movimientos, ...prev]);
+    setBookings(prev => prev.map(b => b.id === booking.id
+      ? { ...b, puntosUsados: 0, puntosGanados: 0 }
+      : b));
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: perfil } = await supabase.from('profiles').select('puntos_totales, puntos_caducidad').eq('id', ownerId).maybeSingle();
+        await supabase.from('profiles').update({
+          puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta),
+        }).eq('id', ownerId);
+        await supabase.from('bookings').update({ puntos_usados: 0, puntos_ganados: 0 }).eq('id', booking.id);
+        for (const mv of movimientos) {
+          await supabase.from('loyalty_transactions').insert({
+            user_id: mv.userId,
+            booking_id: mv.bookingId,
+            puntos: mv.puntos,
+            tipo: mv.tipo,
+            descripcion: mv.descripcion,
+            fecha_caducidad: mv.fechaCaducidad || null,
+          });
+        }
+      } catch (err) {
+        console.warn('Sin DB para devolución de puntos:', err);
+      }
+    }
+  };
+
   const handleCancelBooking = (bookingId: string) => {
     showConfirm(
       'Confirmar Cancelación',
@@ -1891,6 +1982,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
             return;
           }
         }
+        const bookingPrevio = bookings.find(b => b.id === bookingId);
         setBookings(prev => prev.map(b => {
           if (b.id === bookingId) {
             const history = b.historialCambios || [];
@@ -1905,39 +1997,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           }
           return b;
         }));
-        // --- PUNTOS (actual): Reversión si confirmada -> cancelada ---
-        const bookingPrevio = bookings.find((b) => b.id === bookingId);
-        const puntosRev = (bookingPrevio as any)?.puntosGanados || 0;
-        if (reversalDePuntosSiCancelada(bookingPrevio?.estado || '', 'cancelada') && puntosRev > 0) {
-          if (profile) {
-            setProfile((prev) =>
-              prev ? { ...prev, puntosTotales: Math.max(0, (prev.puntosTotales || 0) - puntosRev) } : prev
-            );
-          }
-          const txRev = {
-            id: 'tx-rev-' + Math.floor(10000 + Math.random() * 90000),
-            userId: profile?.id || '',
-            bookingId: bookingId,
-            puntos: puntosRev,
-            tipo: 'reverso' as const,
-            descripcion: `Puntos revertidos por cancelación de la reserva ${bookingId}`,
-            createdAt: new Date().toISOString(),
-          };
-          setLoyaltyTransactions((prev) => [txRev, ...prev]);
-          if (isSupabaseConfigured && supabase && profile?.id) {
-            try {
-              await supabase.from('loyalty_transactions').insert({
-                user_id: profile.id,
-                booking_id: bookingId,
-                puntos: puntosRev,
-                tipo: 'reverso',
-                descripcion: txRev.descripcion,
-              });
-            } catch (err) {
-              console.warn('Sin DB para reversión de puntos', err);
-            }
-          }
-        }
+        void devolverPuntosReserva(bookingPrevio);
+
         showToast(`La reserva ${bookingId} ha sido marcada como Cancelada.`, 'success');
         if (trackedBooking?.id === bookingId) {
           setTrackedBooking(prev => prev ? { ...prev, estado: 'cancelada' } : null);
@@ -2765,14 +2826,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       const { data, error } = await supabase.rpc('crear_usuario_staff', {
         p_email: nuevoStaffEmail.trim(),
         p_password: nuevoStaffPass,
-        p_rol: nuevoStaffRol,
+        p_rol: 'operador',
         p_nombre: nuevoStaffNombre.trim() || null,
       });
       if (error) throw error;
       setStaffCreado({
         email: nuevoStaffEmail.trim(),
         password: nuevoStaffPass,
-        rol: nuevoStaffRol,
+        rol: 'operador',
       });
       setNuevoStaffEmail('');
       setNuevoStaffPass('');
@@ -3686,7 +3747,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         if (error) throw error;
       } catch (err) {
         console.error('Error actualizando reserva en Supabase:', err);
-        showToast('Error de conexión al guardar los cambios en la base de datos.', 'error');
+        showToast(`Error al guardar en la base de datos: ${(err as any)?.message || 'desconocido'}`.slice(0, 160), 'error');
         return;
       }
     }
@@ -6293,7 +6354,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           className="text-sky-600"
                         />
                         <span className="text-xs font-bold text-slate-900">
-                          Aplicar mis puntos ({Math.max(0, profile?.puntosTotales || 0)} disponibles · 15 puntos = $1.00)
+                          Aplicar mis puntos ({Math.max(0, (profile?.puntosTotales || 0) - (profile?.puntosUsados || 0))} disponibles · 15 puntos = $1.00)
                         </span>
                       </label>
                       {canjearPuntosActivo && profile && (profile.puntosTotales || 0) > 0 && (
@@ -7916,7 +7977,12 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
               <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
                 <div className="pb-3 border-b">
                   <h4 className="font-bold text-slate-900 text-sm">Proponer paquetes turísticos</h4>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Tus propuestas quedan pendientes de aprobación y no son visibles para los clientes hasta que el administrador las publique.</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Tus propuestas no aparecen en la web hasta que el administrador las publique.</p>
+                  <div className="flex flex-wrap gap-2 mt-2 text-[10px] font-semibold text-slate-600">
+                    <span className="px-2 py-1 bg-slate-100 rounded-full">1 · Llena nombre, precios y duración</span>
+                    <span className="px-2 py-1 bg-slate-100 rounded-full">2 · Agrega imágenes</span>
+                    <span className="px-2 py-1 bg-slate-100 rounded-full">3 · Envía la propuesta</span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -8374,7 +8440,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <option value="new_manual">➕ Nueva Reserva</option>
                   <option value="clients">👥 Clientes</option>
                   <option value="reports">📊 Reportes e Ingresos</option>
-                  <option value="resources">⛵ Recursos y Lanchas</option>
+                  <option value="resources">⚙️ Paquetes, personal y lanchas</option>
                   <option value="logout">🚪 Cerrar Sesión</option>
                 </select>
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-emerald-300">
@@ -8445,7 +8511,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   }`}
                   id="admin-subtab-resources"
                 >
-                  Recursos y Lanchas
+                  Paquetes, personal y lanchas
                 </button>
                 <div className="w-[1px] h-6 bg-white/20 self-center mx-1"></div>
                 <button
@@ -9250,14 +9316,28 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
             {adminSubTab === 'resources' && (
               <div className="bg-white border rounded-xl p-5 shadow-sm flex flex-col gap-4">
                 <div className="pb-4 border-b">
-                  <h4 className="font-bold text-slate-900 text-sm">Administración Logística de Recursos Marítimos</h4>
-                  <p className="text-xs text-slate-400">Control de lanchas en mantenimiento preventivo para salvaguardar la seguridad y evitar sobreventas.</p>
+                  <h4 className="font-bold text-slate-900 text-sm">Paquetes, personal y lanchas</h4>
+                  <p className="text-xs text-slate-400">Todo lo que necesitas para operar, en tres pasos.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+                    <div className="rounded-lg bg-amber-50 border border-amber-100 p-2.5">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700">Paso 1</span>
+                      <p className="text-[11px] font-semibold text-slate-800 mt-0.5">Revisa y publica los paquetes que propone el operador.</p>
+                    </div>
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-2.5">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-700">Paso 2</span>
+                      <p className="text-[11px] font-semibold text-slate-800 mt-0.5">Crea accesos de operador con contraseña temporal.</p>
+                    </div>
+                    <div className="rounded-lg bg-sky-50 border border-sky-100 p-2.5">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-sky-700">Paso 3</span>
+                      <p className="text-[11px] font-semibold text-slate-800 mt-0.5">Mantén lanchas y guías al día para evitar sobreventas.</p>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Cola de aprobación de paquetes propuestos por el operador */}
                 <div className="p-3 border border-amber-200 bg-amber-50/50 rounded-xl flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Paquetes pendientes de aprobación</span>
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-amber-900">1 · Paquetes pendientes de aprobación</span>
                     <span className="font-mono text-[11px] font-bold text-amber-900">{tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion').length}</span>
                   </div>
                   {tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion').map(t => (
@@ -9292,7 +9372,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 {/* Alta de personal: el admin asigna correo, rol y contraseña temporal */}
                 <div className="p-3 border border-emerald-200 bg-emerald-50/40 rounded-xl flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">Asignar acceso de personal</span>
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">2 · Asignar acceso de operador</span>
                     <span className="text-[9px] text-emerald-800">Deberán cambiar la contraseña al entrar</span>
                   </div>
                   <form onSubmit={handleCrearStaff} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
@@ -9317,7 +9397,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       className="bg-white border border-slate-200 p-2 rounded text-xs text-slate-800"
                     >
                       <option value="operador">Operador</option>
-                      <option value="administrador">Administrador</option>
                     </select>
                     <input
                       type="text"
