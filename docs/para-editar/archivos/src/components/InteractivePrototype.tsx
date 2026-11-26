@@ -18,7 +18,7 @@ import MiniProfile from './MiniProfile';
 import ExtrasSelector from './ExtrasSelector';
 import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares, reversalDePuntosSiCancelada } from '../lib/points';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
-import { calcularCupos, todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
+import { todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
 import { useScrollHeader } from '../hooks/useScrollHeader';
 import { ScrollProgress } from './ui';
 import { motion } from 'motion/react';
@@ -723,21 +723,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     };
   }, [numAdults, numKids, selectedTour, extrasCostos, canjearPuntosActivo, profile]);
 
-  // Disponibilidad real por tour + fecha + hora (los cupos ocupados no se liberan solos)
-  const availability = useMemo(
-    () => calcularCupos(
-      bookings,
-      selectedTourId,
-      selectedDate,
-      selectedTime,
-      selectedTour.capacidadMax || 30,
-      Number(numAdults) || 0,
-      Number(numKids) || 0,
-      boats
-    ),
-    [bookings, selectedTourId, selectedDate, selectedTime, numAdults, numKids, selectedTour.capacidadMax, boats]
-  );
-
   const todayString = todayISO();
 
   const handleBookingReceiptSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -815,10 +800,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         showToast('Indica al menos 1 adulto para continuar.', 'error');
         return;
       }
-      if (!availability.suficiente) {
-        showToast('No pudimos continuar con esa salida. Cambia la fecha, la hora o la cantidad de pasajeros.', 'error');
-        return;
-      }
       setBookingStep(1);
     } else if (bookingStep === 1) {
       if (!clientName.trim() || !clientPhone.trim()) {
@@ -849,11 +830,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
     if (!isValidFutureDate(selectedDate)) {
       showToast('Selecciona una fecha válida a partir de hoy.', 'error');
-      return;
-    }
-
-    if (!availability.suficiente) {
-      showToast('No pudimos registrar esa salida. Cambia la fecha, la hora o la cantidad de pasajeros.', 'error');
       return;
     }
 
@@ -6143,7 +6119,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
                     <button
                       type="submit"
-                      disabled={!bookingReceiptUrl || bookingReceiptUploading || !availability.suficiente}
+                      disabled={!bookingReceiptUrl || bookingReceiptUploading}
                       className="tbc-btn w-full py-4 mt-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                       id="btn-client-form-submit"
                     >

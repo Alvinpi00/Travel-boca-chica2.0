@@ -42,14 +42,17 @@ test('rechaza comprobante con formato inválido', async ({ page }) => {
   await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
 });
 
-test('impide avanzar cuando la salida no está disponible', async ({ page }) => {
+test('permite reservar aunque se supere la capacidad publicada', async ({ page }) => {
   await irAlFormulario(page);
   await page.fill('#client-form-adults', '20');
-  await expect(page.locator('#client-form-availability')).toHaveCount(0);
   await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
+  await page.fill('#client-form-name', 'Ana Prueba');
+  await page.fill('#client-form-phone', '+507 6688-1234');
+  await page.getByRole('button', { name: /Continuar al pago/ }).click();
+  await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
+  await page.locator('#btn-client-form-submit').click();
 
-  await expect(page.locator('#client-form-name')).toHaveCount(0);
-  await expect(page.locator('#custom-toast-container')).toContainText('No pudimos continuar');
+  await expect(page.locator('#success-booking-id')).toBeVisible();
 });
 
 test('el catálogo oculta paquetes que no están publicados', async ({ page }) => {
