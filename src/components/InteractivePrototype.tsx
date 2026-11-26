@@ -1785,6 +1785,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       rol: ownerFila?.rol || 'cliente',
       activo: ownerFila?.activo ?? true,
       puntosTotales: Math.max(0, (ownerFila?.puntos_totales || 0) + delta),
+      puntosCaducidad: ownerFila?.puntos_caducidad ?? null,
     };
     setEquipoPerfiles(prev => prev.some(p => p.id === ownerId)
       ? prev.map(p => p.id === ownerId ? { ...p, puntosTotales: perfilActualizado.puntosTotales } : p)
@@ -1796,8 +1797,15 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
     if (isSupabaseConfigured && supabase) {
       try {
-        const { data: perfil } = await supabase.from('profiles').select('puntos_totales').eq('id', ownerId).maybeSingle();
-        await supabase.from('profiles').update({ puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta) }).eq('id', ownerId);
+        const { data: perfil } = await supabase.from('profiles').select('puntos_totales, puntos_caducidad').eq('id', ownerId).maybeSingle();
+        const caducidadActual = perfil?.puntos_caducidad ? new Date(perfil.puntos_caducidad).getTime() : Infinity;
+        const caducidadFinal = puntosGanados > 0 && new Date(fechaCaducidad).getTime() < caducidadActual
+          ? fechaCaducidad
+          : (perfil?.puntos_caducidad || null);
+        await supabase.from('profiles').update({
+          puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta),
+          puntos_caducidad: caducidadFinal,
+        }).eq('id', ownerId);
         await supabase.from('bookings').update({
           puntos_ganados: puntosGanados || booking.puntosGanados || 0,
         }).eq('id', booking.id);
@@ -1823,9 +1831,18 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     try {
       const { data } = await supabase.rpc('puntos_vigentes', { p_user: userId });
       if (typeof data !== 'number') return;
-      setProfile(prev => prev?.id === userId ? { ...prev, puntosTotales: data } : prev);
-      setEquipoPerfiles(prev => prev.map(p => p.id === userId ? { ...p, puntosTotales: data } : p));
-      await supabase.from('profiles').update({ puntos_totales: data }).eq('id', userId);
+      const { data: caducidad } = await supabase.rpc('proxima_caducidad', { p_user: userId });
+      const fechaCaducidad = typeof caducidad === 'string' ? caducidad : null;
+      setProfile(prev => prev?.id === userId
+        ? { ...prev, puntosTotales: data, puntosCaducidad: fechaCaducidad }
+        : prev);
+      setEquipoPerfiles(prev => prev.map(p => p.id === userId
+        ? { ...p, puntosTotales: data, puntosCaducidad: fechaCaducidad }
+        : p));
+      await supabase.from('profiles').update({
+        puntos_totales: data,
+        puntos_caducidad: fechaCaducidad,
+      }).eq('id', userId);
     } catch (err) {
       console.warn('No se pudo sincronizar los puntos vigentes:', err);
     }
@@ -3923,7 +3940,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
         const { data: perfil } = await supabase
           .from('profiles')
-          .select('id, nombre, telefono, email, rol, activo, puntos_totales, debe_cambiar_contrasena, created_at')
+          .select('id, nombre, telefono, email, rol, activo, puntos_totales, puntos_caducidad, debe_cambiar_contrasena, created_at')
           .eq('id', userId)
           .maybeSingle();
         if (!perfil || (perfil as any).activo === false) {
@@ -3940,6 +3957,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           rol,
           activo: (perfil as any).activo ?? true,
           puntosTotales: (perfil as any).puntos_totales ?? 0,
+          puntosCaducidad: (perfil as any).puntos_caducidad ?? null,
           debeCambiarContrasena: (perfil as any).debe_cambiar_contrasena === true,
           createdAt: (perfil as any).created_at ?? undefined,
         };
@@ -4035,7 +4053,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     let cancelado = false;
     supabase
       .from('profiles')
-      .select('id, nombre, telefono, email, rol, activo, puntos_totales, debe_cambiar_contrasena')
+      .select('id, nombre, telefono, email, rol, activo, puntos_totales, puntos_caducidad, debe_cambiar_contrasena')
       .then(({ data, error }) => {
         if (cancelado) return;
         if (error) {
@@ -4050,6 +4068,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           rol: p.rol,
           activo: p.activo ?? true,
           puntosTotales: p.puntos_totales ?? 0,
+                          puntosCaducidad: (p as any).puntos_caducidad ?? null,
                           debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
         })));
       });
@@ -4086,7 +4105,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       (c.email && p.email?.toLowerCase() === c.email.toLowerCase()) ||
       (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
     );
-    return perfil ? (vencimientosPerfil[perfil.id] || null) : null;
+    return perfil ? (vencimientosPerfil[perfil.id] || perfil.puntosCaducidad || null) : null;
   };
 
   const formatearVencimientoPanel = (iso: string | null) => {
@@ -5110,7 +5129,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             // Consultar el perfil REAL de public.profiles (rol, activo, puntos)
                             const { data: perfil, error: perfilError } = await supabase
                               .from('profiles')
-                              .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at, debe_cambiar_contrasena')
+                              .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, puntos_caducidad, created_at, debe_cambiar_contrasena')
                               .eq('id', userId)
                               .maybeSingle();
 
@@ -5142,6 +5161,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               rol: rol,
                               activo: (perfil as any).activo ?? true,
                               puntosTotales: (perfil as any).puntos_totales ?? 0,
+                              puntosCaducidad: (perfil as any).puntos_caducidad ?? null,
                               debeCambiarContrasena: (perfil as any).debe_cambiar_contrasena === true,
                               createdAt: (perfil as any).created_at ?? undefined,
                             };
@@ -5312,7 +5332,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   try {
                     const { data: p } = await supabase
                       .from('profiles')
-                      .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, created_at, debe_cambiar_contrasena')
+                      .select('id, nombre, telefono, email, rol, partner_id, activo, puntos_totales, puntos_caducidad, created_at, debe_cambiar_contrasena')
                       .eq('id', profile.id)
                       .maybeSingle();
                     if (p) {
@@ -5324,6 +5344,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         rol: p.rol,
                         activo: p.activo ?? true,
                         puntosTotales: p.puntos_totales ?? 0,
+                          puntosCaducidad: (p as any).puntos_caducidad ?? null,
                           debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
                         createdAt: p.created_at ?? undefined,
                       });

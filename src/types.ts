@@ -131,6 +131,7 @@ export interface Profile {
   rol: 'cliente' | 'operador' | 'administrador';
   activo: boolean;
   puntosTotales: number;
+  puntosCaducidad?: string | null;
   puntosUsados?: number;
   createdAt?: string | null;
   debeCambiarContrasena?: boolean;

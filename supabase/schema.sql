@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   partner_id UUID REFERENCES public.partners (id),
   activo BOOLEAN NOT NULL DEFAULT true,
   puntos_totales INTEGER NOT NULL DEFAULT 0 CHECK (puntos_totales >= 0),
+  puntos_caducidad TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -116,6 +117,22 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION public.puntos_vigentes(UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.proxima_caducidad(p_user UUID)
+RETURNS TIMESTAMPTZ
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT min(fecha_caducidad)
+  FROM public.loyalty_transactions
+  WHERE user_id = p_user
+    AND tipo = 'acumulado'
+    AND fecha_caducidad IS NOT NULL
+    AND fecha_caducidad > now();
+$$;
+
+GRANT EXECUTE ON FUNCTION public.proxima_caducidad(UUID) TO authenticated;
 
 CREATE TABLE IF NOT EXISTS public.islands (
   id TEXT PRIMARY KEY,

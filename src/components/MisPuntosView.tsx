@@ -82,7 +82,7 @@ export default function MisPuntosView({
   const acumuladosVigentes = movimientos
     .filter(m => m.tipo === 'acumulado' && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
     .sort((a, b) => new Date(a.fechaCaducidad!).getTime() - new Date(b.fechaCaducidad!).getTime());
-  const proximoVencimiento = acumuladosVigentes[0]?.fechaCaducidad;
+  const proximoVencimiento = acumuladosVigentes[0]?.fechaCaducidad || profile?.puntosCaducidad || null;
   const diasRestantes = proximoVencimiento
     ? Math.max(0, Math.ceil((new Date(proximoVencimiento).getTime() - Date.now()) / 86_400_000))
     : null;
