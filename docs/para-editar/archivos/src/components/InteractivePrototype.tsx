@@ -2967,6 +2967,20 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         p_nombre: nuevoStaffNombre.trim() || null,
       });
       if (error) throw error;
+      const creadoId = (data as any)?.id;
+      if (creadoId) {
+        setEquipoPerfiles(prev => [...prev, {
+          id: creadoId,
+          nombre: nuevoStaffNombre.trim() || null,
+          email: nuevoStaffEmail.trim(),
+          rol: 'operador',
+          activo: true,
+          puntosTotales: 0,
+          puntosCaducidad: null,
+          debeCambiarContrasena: true,
+          createdAt: new Date().toISOString(),
+        }]);
+      }
       setStaffCreado({
         email: nuevoStaffEmail.trim(),
         password: passwordTemporal,
@@ -2982,6 +2996,60 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       setCreandoStaff(false);
     }
   };
+
+  // Suspender o reactivar el acceso de un operador (el login bloquea a los suspendidos).
+  const handleToggleStaffEstado = (op: Profile) => {
+    const nuevoEstado = !op.activo;
+    showConfirm(
+      nuevoEstado ? 'Reactivar acceso' : 'Suspender acceso',
+      nuevoEstado
+        ? `¿Reactivar el acceso de ${op.email}? El operador podrá volver a iniciar sesión.`
+        : `¿Suspender el acceso de ${op.email}? No podrá iniciar sesión hasta que lo reactives.`,
+      async () => {
+        if (!isSupabaseConfigured || !supabase) {
+          showToast('Se necesita Supabase para gestionar accesos.', 'error');
+          return;
+        }
+        try {
+          const { error } = await supabase.rpc('cambiar_estado_usuario_staff', {
+            p_user: op.id,
+            p_activo: nuevoEstado,
+          });
+          if (error) throw error;
+          setEquipoPerfiles(prev => prev.map(p => p.id === op.id ? { ...p, activo: nuevoEstado } : p));
+          showToast(nuevoEstado ? 'Acceso reactivado.' : 'Acceso suspendido.', 'success');
+        } catch (err: any) {
+          showToast(err?.message || 'No se pudo cambiar el estado del acceso.', 'error');
+        }
+      }
+    );
+  };
+
+  // Eliminar definitivamente una cuenta de personal (Auth + perfil + historial).
+  const handleDeleteStaff = (op: Profile) => {
+    showConfirm(
+      'Eliminar acceso de personal',
+      `¿Eliminar definitivamente la cuenta de ${op.email}? Se borrarán su perfil y su historial de puntos. Esta acción no se puede deshacer.`,
+      async () => {
+        if (!isSupabaseConfigured || !supabase) {
+          showToast('Se necesita Supabase para gestionar accesos.', 'error');
+          return;
+        }
+        try {
+          const { error } = await supabase.rpc('eliminar_usuario_staff', { p_user: op.id });
+          if (error) throw error;
+          setEquipoPerfiles(prev => prev.filter(p => p.id !== op.id));
+          showToast('Acceso de personal eliminado.', 'success');
+        } catch (err: any) {
+          showToast(err?.message || 'No se pudo eliminar el acceso.', 'error');
+        }
+      }
+    );
+  };
+
+  const operadoresCreados = equipoPerfiles
+    .filter(p => p.id !== profile?.id && ['operador', 'administrador', 'aliado'].includes(p.rol))
+    .sort((a, b) => String(a.email).localeCompare(String(b.email)));
 
   // Handle manual booking receipt file upload
   const handleManualReceiptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -4284,7 +4352,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     let cancelado = false;
     supabase
       .from('profiles')
-      .select('id, nombre, telefono, email, rol, activo, puntos_totales, puntos_caducidad, debe_cambiar_contrasena')
+      .select('id, nombre, telefono, email, rol, activo, puntos_totales, puntos_caducidad, debe_cambiar_contrasena, created_at')
       .then(({ data, error }) => {
         if (cancelado) return;
         if (error) {
@@ -4301,6 +4369,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           puntosTotales: p.puntos_totales ?? 0,
                           puntosCaducidad: (p as any).puntos_caducidad ?? null,
                           debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
+          createdAt: (p as any).created_at ?? null,
         })));
       });
     supabase
@@ -9614,6 +9683,60 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                     </div>
                   )}
+
+                  {/* Operadores creados: estado y acciones de suspensión/eliminación */}
+                  <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                    <div className="px-3 py-2 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Operadores creados</span>
+                      <span className="font-mono text-[10px] text-slate-500">{operadoresCreados.length}</span>
+                    </div>
+                    {operadoresCreados.length === 0 ? (
+                      <p className="px-3 py-3 text-[11px] text-slate-400 italic">Aún no hay operadores creados.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 max-h-[260px] overflow-y-auto">
+                        {operadoresCreados.map(op => (
+                          <div key={op.id} className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-800 truncate">
+                                {op.nombre || 'Sin nombre'} <span className="font-normal text-slate-500">· {op.email}</span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[10px]">
+                                <span className={`px-1.5 py-0.5 rounded font-bold ${op.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                                  {op.activo ? 'Activo' : 'Suspendido'}
+                                </span>
+                                <span className="text-slate-500 uppercase">{op.rol}</span>
+                                {op.debeCambiarContrasena && <span className="text-amber-600">Contraseña pendiente de cambio</span>}
+                                {op.createdAt && (
+                                  <span className="text-slate-400">{new Date(op.createdAt).toLocaleDateString('es-ES')}</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleStaffEstado(op)}
+                                className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                                  op.activo
+                                    ? 'bg-white border-amber-200 text-amber-700 hover:bg-amber-50'
+                                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                }`}
+                              >
+                                {op.activo ? 'Suspender' : 'Activar'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteStaff(op)}
+                                aria-label={`Eliminar acceso de ${op.email}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[10px] font-bold cursor-pointer"
+                              >
+                                <Trash2 size={12} /> Eliminar
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
