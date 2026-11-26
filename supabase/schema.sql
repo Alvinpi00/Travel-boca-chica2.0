@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS public.loyalty_transactions (
   fecha_caducidad TIMESTAMPTZ
 );
 
--- Los puntos acumulados caducan a los 90 días; el saldo vigente se calcula aquí.
+-- Los puntos acumulados caducan a los 60 días; el saldo vigente se calcula aquí.
 CREATE OR REPLACE FUNCTION public.puntos_vigentes(p_user UUID)
 RETURNS INTEGER
 LANGUAGE sql
@@ -108,6 +108,8 @@ AS $$
   SELECT COALESCE(SUM(
     CASE
       WHEN tipo = 'acumulado' AND (fecha_caducidad IS NULL OR fecha_caducidad > now()) THEN puntos
+      -- Los puntos devueltos por rechazo/cancelación son 'ajuste' positivo y también caducan (60 días).
+      WHEN tipo = 'ajuste' AND puntos > 0 AND fecha_caducidad IS NOT NULL AND fecha_caducidad <= now() THEN 0
       WHEN tipo IN ('canjeado', 'reverso', 'ajuste') THEN puntos
       ELSE 0
     END
@@ -127,7 +129,10 @@ AS $$
   SELECT min(fecha_caducidad)
   FROM public.loyalty_transactions
   WHERE user_id = p_user
-    AND tipo = 'acumulado'
+    AND (
+      tipo = 'acumulado'
+      OR (tipo = 'ajuste' AND puntos > 0)
+    )
     AND fecha_caducidad IS NOT NULL
     AND fecha_caducidad > now();
 $$;
