@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, MailOpen, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { guardarClienteEnDirectorio } from '../lib/clients';
 
 type TipoToast = 'success' | 'error' | 'warning' | 'info';
 
@@ -61,17 +62,20 @@ export default function RegistroView({ onRegistroExitoso, onToast }: RegistroVie
       // Borrar las celdas de confirmación temporal
       setPasswordConfirm('');
       setEmailEnviado(true);
-      // Guardar perfil (rol se inserta automaticamente como 'cliente' via trigger)
+      // El perfil (rol 'cliente') lo crea el trigger de auth.users con los
+      // metadatos enviados arriba. Aquí damos de alta la ficha en el directorio
+      // central para que aparezca en "Clientes" del panel de operador/admin.
       if (data?.user) {
-        await supabase.from('profiles').update({ nombre: nombre.trim(), telefono: telefono.trim() || null })
-          .eq('id', data.user.id)
-          .eq('email', email.trim());
-        // Vincular también al directorio de clientes del back office
-        await supabase.from('clients').insert({
+        const { error: directorioError } = await guardarClienteEnDirectorio({
           nombre: nombre.trim(),
           telefono: telefono.trim() || null,
           email: email.trim(),
+          registradoPor: 'web',
         });
+        if (directorioError) {
+          console.error('No se pudo registrar la ficha del cliente:', directorioError);
+          onToast(`Cuenta creada, pero no se pudo agregar tu ficha al directorio: ${directorioError}`, 'warning');
+        }
       }
       onToast('Cuenta creada. Revisa tu correo y confirma la dirección antes de iniciar sesión.', 'success');
     } catch (err: any) {

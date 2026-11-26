@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Download, FileText, Maximize2, Receipt, RefreshCw, TrendingUp, X } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Booking, Profile, Tour } from '../types';
-import { puntosAaDolares } from '../lib/points';
+import { puntosAaDolares, DIAS_CADUCIDAD_PUNTOS, MILISEGUNDOS_POR_DIA } from '../lib/points';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface MisPuntosViewProps {
@@ -131,12 +131,13 @@ export default function MisPuntosView({
         }]
       : [];
 
-  const acumuladosVigentes = historialBase
-    .filter(m => m.tipo === 'acumulado' && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
+  // Incluye tanto acumulaciones como puntos devueltos por rechazo/cancelación ('ajuste' positivo).
+  const movimientosVigentes = historialBase
+    .filter(m => m.puntos > 0 && (m.tipo === 'acumulado' || m.tipo === 'ajuste') && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
     .sort((a, b) => new Date(a.fechaCaducidad!).getTime() - new Date(b.fechaCaducidad!).getTime());
-  const proximoVencimiento = acumuladosVigentes[0]?.fechaCaducidad || profile?.puntosCaducidad || null;
+  const proximoVencimiento = movimientosVigentes[0]?.fechaCaducidad || profile?.puntosCaducidad || null;
   const diasRestantes = proximoVencimiento
-    ? Math.max(0, Math.ceil((new Date(proximoVencimiento).getTime() - Date.now()) / 86_400_000))
+    ? Math.max(0, Math.ceil((new Date(proximoVencimiento).getTime() - Date.now()) / MILISEGUNDOS_POR_DIA))
     : null;
 
   const formatearFecha = (iso?: string | null) =>
@@ -177,7 +178,7 @@ export default function MisPuntosView({
           {proximoVencimiento && diasRestantes !== null ? (
             <>Tus puntos vencen en <strong>{diasRestantes} {diasRestantes === 1 ? 'día' : 'días'}</strong> ({formatearFecha(proximoVencimiento)}).</>
           ) : (
-            <>Cada acumulación caduca a los <strong>90 días</strong> de acreditada.</>
+            <>Cada acumulación caduca a los <strong>{DIAS_CADUCIDAD_PUNTOS} días</strong> de acreditada.</>
           )}
         </div>
       </div>
