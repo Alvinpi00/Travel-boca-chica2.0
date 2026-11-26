@@ -16,7 +16,7 @@ import MisPuntosView from './MisPuntosView';
 import RegistroView from './RegistroView';
 import MiniProfile from './MiniProfile';
 import ExtrasSelector from './ExtrasSelector';
-import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares } from '../lib/points';
+import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares, DIAS_CADUCIDAD_PUNTOS, MILISEGUNDOS_POR_DIA } from '../lib/points';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
 import { todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
 import { useScrollHeader } from '../hooks/useScrollHeader';
@@ -49,6 +49,41 @@ const generarCodigoReserva = (): string => {
   const bloque = (desde: number) =>
     Array.from(bytes.slice(desde, desde + 4)).map((b) => alfabeto[b % alfabeto.length]).join('');
   return `TBC-${bloque(0)}-${bloque(4)}`;
+};
+
+/** Contraseña temporal generada por el sistema: el operador debe cambiarla al primer ingreso. */
+const generarContrasenaTemporal = (): string => {
+  const mayus = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const minus = 'abcdefghijkmnopqrstuvwxyz';
+  const digitos = '23456789';
+  const simbolos = '!@#$%&*';
+  const todos = mayus + minus + digitos + simbolos;
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const elegir = (alfabeto: string, byte: number) => alfabeto[byte % alfabeto.length];
+  const chars = [
+    elegir(mayus, bytes[0]),
+    elegir(minus, bytes[1]),
+    elegir(digitos, bytes[2]),
+    elegir(simbolos, bytes[3]),
+  ];
+  for (let i = 4; i < bytes.length; i += 1) chars.push(elegir(todos, bytes[i]));
+  // Mezcla con entropía nueva para que no se sepa qué posición tiene cada tipo de carácter.
+  const orden = new Uint8Array(chars.length);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(orden);
+  } else {
+    for (let i = 0; i < orden.length; i += 1) orden[i] = Math.floor(Math.random() * 256);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = orden[i] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 };
 
 interface InteractivePrototypeProps {
@@ -1043,7 +1078,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
   // Operator Register Payment Modal States
   const [nuevoStaffEmail, setNuevoStaffEmail] = useState('');
-  const [nuevoStaffPass, setNuevoStaffPass] = useState('');
   const [nuevoStaffRol, setNuevoStaffRol] = useState<'operador' | 'administrador'>('operador');
   const [nuevoStaffNombre, setNuevoStaffNombre] = useState('');
   const [staffCreado, setStaffCreado] = useState<{ email: string; password: string; rol: string } | null>(null);
@@ -1589,10 +1623,17 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
     const hasPending = updatedPagos.some(p => p.estado === 'pendiente');
     const finalEstado = hasPending ? 'pendiente_validacion' : 'pendiente_pago';
+    // El abono y el saldo deben recalcularse: el comprobante rechazado ya no cuenta como pagado.
+    const totalApproved = updatedPagos
+      .filter(p => p.estado === 'aprobado')
+      .reduce((sum, p) => sum + p.monto, 0);
+    const nuevoSaldo = Math.max(0, booking.costoTotal - totalApproved);
 
     const updatedBooking: Booking = {
       ...booking,
       estado: finalEstado as any,
+      abono: totalApproved,
+      saldoPendiente: nuevoSaldo,
       pagos: updatedPagos,
       mensajeRechazo: reason,
       historialCambios: [
@@ -1609,6 +1650,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       try {
         const payload: any = {
           estado: finalEstado,
+          abono: totalApproved,
+          saldo_pendiente: nuevoSaldo,
           pagos: JSON.stringify(updatedPagos),
           mensaje_rechazo: reason
         };
@@ -1635,8 +1678,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       setSelectedValidationBooking(updatedBooking);
       setValAbono(0);
     }
-    void devolverPuntosReserva(booking);
-    showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.${(booking.puntosUsados || 0) > 0 ? ' Se devolvieron los puntos usados en la reserva.' : ''}`, 'success');
+    const puntosDevueltos = await devolverPuntosReserva(booking);
+    showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.${puntosDevueltos ? ' Se devolvieron los puntos usados y se retiró el descuento aplicado.' : ''}`, 'success');
   };
 
   const handleSearchBooking = async (e: React.FormEvent) => {
@@ -1743,7 +1786,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     let ownerFila: any = null;
     if (isSupabaseConfigured && supabase) {
       try {
-        const campos = 'id, nombre, telefono, email, rol, activo, puntos_totales';
+        const campos = 'id, nombre, telefono, email, rol, activo, puntos_totales, puntos_caducidad';
         const email = String(booking.emailCliente || '').trim().toLowerCase();
         const tel = String(booking.telefonoCliente || '').replace(/\D/g, '');
 
@@ -1778,7 +1821,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
     if (!ownerId) return;
 
-    const fechaCaducidad = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+    const fechaCaducidad = new Date(Date.now() + DIAS_CADUCIDAD_PUNTOS * MILISEGUNDOS_POR_DIA).toISOString();
     const movimientos: LoyaltyTransaction[] = [];
     if (puntosCanjeados > 0) {
       movimientos.push({
@@ -1798,15 +1841,24 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         bookingId: booking.id,
         puntos: puntosGanados,
         tipo: 'acumulado',
-        descripcion: `Puntos por confirmación de la reserva ${booking.id} ($${booking.costoTotal.toFixed(2)}) · vigentes 90 días`,
+        descripcion: `Puntos por confirmación de la reserva ${booking.id} ($${booking.costoTotal.toFixed(2)}) · vigentes ${DIAS_CADUCIDAD_PUNTOS} días`,
         createdAt: new Date().toISOString(),
         fechaCaducidad,
       });
     }
 
     const delta = puntosGanados - puntosCanjeados;
+    const esCaducidadMasProxima = (caducidadActual: string | null | undefined) =>
+      puntosGanados > 0 &&
+      (!caducidadActual || new Date(fechaCaducidad).getTime() < new Date(caducidadActual).getTime())
+        ? fechaCaducidad
+        : (caducidadActual ?? null);
     if (profile?.id === ownerId) {
-      setProfile(prev => prev ? { ...prev, puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta) } : prev);
+      setProfile(prev => prev ? {
+        ...prev,
+        puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta),
+        puntosCaducidad: esCaducidadMasProxima(prev.puntosCaducidad),
+      } : prev);
     }
     const perfilActualizado: Profile = {
       id: ownerId,
@@ -1816,10 +1868,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       rol: ownerFila?.rol || 'cliente',
       activo: ownerFila?.activo ?? true,
       puntosTotales: Math.max(0, (ownerFila?.puntos_totales || 0) + delta),
-      puntosCaducidad: ownerFila?.puntos_caducidad ?? null,
+      puntosCaducidad: esCaducidadMasProxima(ownerFila?.puntos_caducidad),
     };
     setEquipoPerfiles(prev => prev.some(p => p.id === ownerId)
-      ? prev.map(p => p.id === ownerId ? { ...p, puntosTotales: perfilActualizado.puntosTotales } : p)
+      ? prev.map(p => p.id === ownerId ? {
+          ...p,
+          puntosTotales: perfilActualizado.puntosTotales,
+          puntosCaducidad: esCaducidadMasProxima(p.puntosCaducidad),
+        } : p)
       : [...prev, perfilActualizado]);
     setLoyaltyTransactions(prev => [...movimientos, ...prev]);
     setBookings(prev => prev.map(b => b.id === booking.id
@@ -1856,7 +1912,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
   };
 
-  // El saldo vigente se recalcula desde el historial: excluye acumulaciones con más de 90 días.
+  // El saldo vigente se recalcula desde el historial: excluye acumulaciones con más de 60 días.
   const sincronizarPuntosVigentes = async (userId: string) => {
     if (!isSupabaseConfigured || !supabase) return;
     try {
@@ -1879,17 +1935,44 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
   };
 
-  // Devuelve los puntos canjeados y revierte los ganados cuando se cancela una reserva.
-  const devolverPuntosReserva = async (booking: Booking) => {
-    const puntosUsados = booking.puntosUsados || 0;
-    const puntosGanados = booking.puntosGanados || 0;
-    if (puntosUsados <= 0 && puntosGanados <= 0) return;
+  // Devuelve los puntos canjeados y revierte los ganados al rechazar/cancelar una reserva.
+  // Idempotente: si la reserva ya figura con los puntos en 0, no vuelve a abonar nada.
+  const devolverPuntosReserva = async (booking: Booking | undefined, quitarDescuento = true): Promise<boolean> => {
+    if (!booking) return false;
+
+    let puntosUsados = booking.puntosUsados || 0;
+    let puntosGanados = booking.puntosGanados || 0;
+    let descuentoPuntos = booking.descuentoPuntos || 0;
+    let costoTotal = booking.costoTotal || 0;
+    let abono = booking.abono || 0;
+
+    // La BD manda: evita devoluciones duplicadas si el estado local quedó desactualizado.
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: fila } = await supabase
+          .from('bookings')
+          .select('puntos_usados, puntos_ganados, descuento_puntos, costo_total, abono')
+          .eq('id', booking.id)
+          .maybeSingle();
+        if (fila) {
+          puntosUsados = Number(fila.puntos_usados || 0);
+          puntosGanados = Number(fila.puntos_ganados || 0);
+          descuentoPuntos = Number(fila.descuento_puntos || 0);
+          costoTotal = Number(fila.costo_total || 0);
+          abono = Number(fila.abono || 0);
+        }
+      } catch (err) {
+        console.warn('No se pudo verificar los puntos de la reserva:', err);
+      }
+    }
+    const hayPuntos = puntosUsados > 0 || puntosGanados > 0;
+    if (!hayPuntos && descuentoPuntos <= 0) return false;
 
     let ownerId = booking.userId || '';
     let ownerFila: any = null;
-    if (isSupabaseConfigured && supabase) {
+    if (hayPuntos && isSupabaseConfigured && supabase) {
       try {
-        const campos = 'id, nombre, telefono, email, rol, activo, puntos_totales';
+        const campos = 'id, nombre, telefono, email, rol, activo, puntos_totales, puntos_caducidad';
         const email = String(booking.emailCliente || '').trim().toLowerCase();
         const tel = String(booking.telefonoCliente || '').replace(/\D/g, '');
         if (ownerId) {
@@ -1909,65 +1992,112 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         console.warn('No se pudo resolver el dueño para devolver puntos:', err);
       }
     }
-    if (!ownerId) return;
+    const puedeDevolverPuntos = hayPuntos && !!ownerId;
+    const puedeQuitarDescuento = quitarDescuento && descuentoPuntos > 0;
 
+    const fechaCaducidadDevolucion = new Date(Date.now() + DIAS_CADUCIDAD_PUNTOS * MILISEGUNDOS_POR_DIA).toISOString();
     const movimientos: LoyaltyTransaction[] = [];
-    if (puntosGanados > 0) {
+    if (puedeDevolverPuntos && puntosGanados > 0) {
       movimientos.push({
         id: 'tx-rev-' + Date.now(),
         userId: ownerId,
         bookingId: booking.id,
         puntos: -puntosGanados,
         tipo: 'reverso',
-        descripcion: `Puntos revertidos por cancelación de la reserva ${booking.id}`,
+        descripcion: `Puntos revertidos por rechazo/cancelación de la reserva ${booking.id}`,
         createdAt: new Date().toISOString(),
       });
     }
-    if (puntosUsados > 0) {
+    if (puedeDevolverPuntos && puntosUsados > 0) {
       movimientos.push({
         id: 'tx-dev-' + Date.now(),
         userId: ownerId,
         bookingId: booking.id,
         puntos: puntosUsados,
         tipo: 'ajuste',
-        descripcion: `Puntos devueltos por cancelación de la reserva ${booking.id}`,
+        descripcion: `Puntos devueltos por rechazo/cancelación de la reserva ${booking.id} · vigentes ${DIAS_CADUCIDAD_PUNTOS} días`,
         createdAt: new Date().toISOString(),
-        fechaCaducidad: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
+        fechaCaducidad: fechaCaducidadDevolucion,
       });
     }
     const delta = puntosUsados - puntosGanados;
-    if (profile?.id === ownerId) {
-      setProfile(prev => prev ? { ...prev, puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta) } : prev);
+    const fechasVigentes = [
+      ...(profile?.puntosCaducidad ? [new Date(profile.puntosCaducidad).getTime()] : []),
+      ...movimientos.filter(m => m.fechaCaducidad).map(m => new Date(m.fechaCaducidad!).getTime()),
+    ];
+    const fechasFuturas = fechasVigentes.filter(t => t > Date.now());
+    const proximaCaducidad = fechasFuturas.length ? new Date(Math.min(...fechasFuturas)).toISOString() : null;
+    if (puedeDevolverPuntos) {
+      if (profile?.id === ownerId) {
+        setProfile(prev => prev ? {
+          ...prev,
+          puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta),
+          puntosCaducidad: proximaCaducidad,
+        } : prev);
+      }
+      setEquipoPerfiles(prev => prev.map(p => p.id === ownerId
+        ? { ...p, puntosTotales: Math.max(0, (p.puntosTotales || 0) + delta), puntosCaducidad: proximaCaducidad }
+        : p));
+      setLoyaltyTransactions(prev => [...movimientos, ...prev]);
     }
-    setEquipoPerfiles(prev => prev.map(p => p.id === ownerId
-      ? { ...p, puntosTotales: Math.max(0, (p.puntosTotales || 0) + delta) }
-      : p));
-    setLoyaltyTransactions(prev => [...movimientos, ...prev]);
+
+    // Al devolver los puntos se quita el descuento que otorgaron: el total vuelve a su valor original.
+    const nuevoCosto = puedeQuitarDescuento
+      ? Math.round((costoTotal + descuentoPuntos) * 100) / 100
+      : costoTotal;
+    const nuevoSaldo = puedeQuitarDescuento
+      ? Math.max(0, Math.round((nuevoCosto - abono) * 100) / 100)
+      : booking.saldoPendiente;
     setBookings(prev => prev.map(b => b.id === booking.id
-      ? { ...b, puntosUsados: 0, puntosGanados: 0 }
+      ? {
+          ...b,
+          puntosUsados: puedeDevolverPuntos ? 0 : b.puntosUsados,
+          puntosGanados: puedeDevolverPuntos ? 0 : b.puntosGanados,
+          descuentoPuntos: puedeQuitarDescuento ? 0 : b.descuentoPuntos,
+          puntosCanjeadosAplicados: puedeQuitarDescuento ? false : b.puntosCanjeadosAplicados,
+          costoTotal: nuevoCosto,
+          saldoPendiente: nuevoSaldo,
+        }
       : b));
 
     if (isSupabaseConfigured && supabase) {
       try {
-        const { data: perfil } = await supabase.from('profiles').select('puntos_totales, puntos_caducidad').eq('id', ownerId).maybeSingle();
-        await supabase.from('profiles').update({
-          puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta),
-        }).eq('id', ownerId);
-        await supabase.from('bookings').update({ puntos_usados: 0, puntos_ganados: 0 }).eq('id', booking.id);
-        for (const mv of movimientos) {
-          await supabase.from('loyalty_transactions').insert({
-            user_id: mv.userId,
-            booking_id: mv.bookingId,
-            puntos: mv.puntos,
-            tipo: mv.tipo,
-            descripcion: mv.descripcion,
-            fecha_caducidad: mv.fechaCaducidad || null,
-          });
+        if (puedeDevolverPuntos) {
+          const { data: perfil } = await supabase.from('profiles').select('puntos_totales, puntos_caducidad').eq('id', ownerId).maybeSingle();
+          await supabase.from('profiles').update({
+            puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta),
+            puntos_caducidad: proximaCaducidad,
+          }).eq('id', ownerId);
+          for (const mv of movimientos) {
+            await supabase.from('loyalty_transactions').insert({
+              user_id: mv.userId,
+              booking_id: mv.bookingId,
+              puntos: mv.puntos,
+              tipo: mv.tipo,
+              descripcion: mv.descripcion,
+              fecha_caducidad: mv.fechaCaducidad || null,
+            });
+          }
+          // Recalcula el saldo vigente y el próximo vencimiento desde el historial.
+          await sincronizarPuntosVigentes(ownerId);
         }
+        const bookingUpdate: Record<string, any> = {};
+        if (puedeDevolverPuntos) {
+          bookingUpdate.puntos_usados = 0;
+          bookingUpdate.puntos_ganados = 0;
+        }
+        if (puedeQuitarDescuento) {
+          bookingUpdate.descuento_puntos = 0;
+          bookingUpdate.puntos_canjeados_aplicados = false;
+          bookingUpdate.costo_total = nuevoCosto;
+          bookingUpdate.saldo_pendiente = nuevoSaldo;
+        }
+        await supabase.from('bookings').update(bookingUpdate).eq('id', booking.id);
       } catch (err) {
         console.warn('Sin DB para devolución de puntos:', err);
       }
     }
+    return true;
   };
 
   const handleCancelBooking = (bookingId: string) => {
@@ -2003,9 +2133,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           }
           return b;
         }));
-        void devolverPuntosReserva(bookingPrevio);
+        const puntosDevueltos = await devolverPuntosReserva(bookingPrevio);
 
-        showToast(`La reserva ${bookingId} ha sido marcada como Cancelada.`, 'success');
+        showToast(`La reserva ${bookingId} ha sido marcada como Cancelada.${puntosDevueltos ? ' Se devolvieron sus puntos.' : ''}`, 'success');
         if (trackedBooking?.id === bookingId) {
           setTrackedBooking(prev => prev ? { ...prev, estado: 'cancelada' } : null);
         }
@@ -2827,24 +2957,24 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       showToast('Se necesita Supabase para crear usuarios reales.', 'error');
       return;
     }
+    const passwordTemporal = generarContrasenaTemporal();
     setCreandoStaff(true);
     try {
       const { data, error } = await supabase.rpc('crear_usuario_staff', {
         p_email: nuevoStaffEmail.trim(),
-        p_password: nuevoStaffPass,
+        p_password: passwordTemporal,
         p_rol: 'operador',
         p_nombre: nuevoStaffNombre.trim() || null,
       });
       if (error) throw error;
       setStaffCreado({
         email: nuevoStaffEmail.trim(),
-        password: nuevoStaffPass,
+        password: passwordTemporal,
         rol: 'operador',
       });
       setNuevoStaffEmail('');
-      setNuevoStaffPass('');
       setNuevoStaffNombre('');
-      showToast('Acceso creado. Entrega la contraseña temporal al personal.', 'success');
+      showToast('Acceso creado. Entrega la contraseña temporal generada al personal.', 'success');
     } catch (err: any) {
       console.error('Error creando usuario de personal:', err);
       showToast(err?.message || 'No se pudo crear el acceso.', 'error');
@@ -3651,9 +3781,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           }
           return b;
         }));
+        const puntosDevueltos = await devolverPuntosReserva(selectedValidationBooking);
         setSelectedValidationBooking(null);
         setValMessage('');
-        showToast('Pago rechazado y cliente notificado.', 'warning');
+        showToast(`Pago rechazado y cliente notificado.${puntosDevueltos ? ' Se devolvieron los puntos y se retiró el descuento aplicado.' : ''}`, 'warning');
       }
     );
   };
@@ -3792,6 +3923,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       return b;
     }));
 
+    // Cambiar el estado a Cancelada desde la edición también devuelve los puntos.
+    if (editingBooking.estado !== 'cancelada' && editEstado === 'cancelada') {
+      await devolverPuntosReserva(editingBooking, false);
+    }
     showToast(`La reserva ${editBookingId} ha sido modificada con éxito.`, 'success');
     setEditingBooking(null);
   };
@@ -7974,7 +8109,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </table>
                     </div>
                     <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
-                      Los puntos se acreditan al confirmar el pago completo y caducan a los <strong className="text-amber-700">90 días</strong> de acreditados. El saldo mostrado corresponde al perfil vinculado por correo o teléfono.
+                      Los puntos se acreditan al confirmar el pago completo y caducan a los <strong className="text-amber-700">{DIAS_CADUCIDAD_PUNTOS} días</strong> de acreditados. El saldo mostrado corresponde al perfil vinculado por correo o teléfono.
                     </p>
                   </div>
                 </div>
@@ -9418,11 +9553,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   )}
                 </div>
 
-                {/* Alta de personal: el admin asigna correo, rol y contraseña temporal */}
+                {/* Alta de personal: el admin da el correo; la contraseña la genera el sistema */}
                 <div className="p-3 border border-emerald-200 bg-emerald-50/40 rounded-xl flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">2 · Asignar acceso de operador</span>
-                    <span className="text-[9px] text-emerald-800">Deberán cambiar la contraseña al entrar</span>
+                    <span className="text-[9px] text-emerald-800">La contraseña se genera automáticamente y el operador deberá cambiarla al entrar</span>
                   </div>
                   <form onSubmit={handleCrearStaff} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
                     <input
@@ -9447,15 +9582,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     >
                       <option value="operador">Operador</option>
                     </select>
-                    <input
-                      type="text"
-                      placeholder="Contraseña temporal"
-                      value={nuevoStaffPass}
-                      onChange={e => setNuevoStaffPass(e.target.value)}
-                      className="bg-white border border-slate-200 p-2 rounded text-xs text-slate-800"
-                      minLength={8}
-                      required
-                    />
                     <button
                       type="submit"
                       disabled={creandoStaff}
@@ -9468,8 +9594,24 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <div className="bg-white border border-emerald-200 rounded-lg p-2.5 text-[11px] text-emerald-900 flex flex-col gap-1">
                       <span className="font-bold">Acceso creado — entrégalo al personal:</span>
                       <span className="font-mono">{staffCreado.email} · {staffCreado.rol}</span>
-                      <span className="font-mono font-bold">Contraseña temporal: {staffCreado.password}</span>
-                      <button type="button" onClick={() => setStaffCreado(null)} className="self-start text-[10px] font-bold underline">Ocultar</button>
+                      <span className="font-mono font-bold break-all">Contraseña temporal generada: {staffCreado.password}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(`${staffCreado.email}\n${staffCreado.password}`);
+                              showToast('Credenciales copiadas al portapapeles.', 'success');
+                            } catch {
+                              showToast('No se pudo copiar; selecciona el texto manualmente.', 'warning');
+                            }
+                          }}
+                          className="self-start text-[10px] font-bold underline inline-flex items-center gap-1"
+                        >
+                          <Copy size={11} /> Copiar credenciales
+                        </button>
+                        <button type="button" onClick={() => setStaffCreado(null)} className="self-start text-[10px] font-bold underline">Ocultar</button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -10808,7 +10950,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </table>
                     </div>
                     <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
-                      Los puntos se acreditan al confirmar el pago completo y caducan a los <strong className="text-amber-700">90 días</strong> de acreditados. El saldo mostrado corresponde al perfil vinculado por correo o teléfono.
+                      Los puntos se acreditan al confirmar el pago completo y caducan a los <strong className="text-amber-700">{DIAS_CADUCIDAD_PUNTOS} días</strong> de acreditados. El saldo mostrado corresponde al perfil vinculado por correo o teléfono.
                     </p>
                   </div>
                 </div>
@@ -11816,7 +11958,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
               <div className="p-6 sm:p-8 flex flex-col gap-6">
                 <p className="text-sm text-slate-600 leading-relaxed">{tourDetalle.descripcion}</p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="rounded-2xl bg-sky-50 border border-sky-100 p-4">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Adulto</div>
                     <div className="font-display font-bold text-2xl text-ink-900">${tourDetalle.precioAdulto.toFixed(2)}</div>
@@ -11824,10 +11966,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-4">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Niño (4-8)</div>
                     <div className="font-display font-bold text-2xl text-emerald-700">${tourDetalle.precioNino.toFixed(2)}</div>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Capacidad</div>
-                    <div className="font-display font-bold text-2xl text-ink-900">{tourDetalle.capacidadMax} cupos</div>
                   </div>
                 </div>
 
