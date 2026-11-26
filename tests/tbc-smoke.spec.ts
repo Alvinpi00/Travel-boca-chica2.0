@@ -82,6 +82,10 @@ test('Reserva: first pagar y subir comprobante, sin Tour Personalizado', async (
   await page.locator('#extra-remove-extra-jet-ski-1h').click();
   await expect(page.locator('#extra-remove-extra-jet-ski-1h')).toHaveCount(0);
 
+  // El subtotal muestra el precio completo (tour + extras), no solo los extras
+  await expect(page.getByText('Total estimado')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Volver a los tours/ })).toBeVisible();
+
   // No se puede avanzar sin completar el paso 1
   await page.locator('#client-form-date').fill('2020-01-01');
   await page.getByRole('button', { name: /Continuar a tus datos/ }).click();

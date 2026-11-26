@@ -5727,14 +5727,32 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       onChange={setSelectedExtras}
                     />
 
-                    {selectedExtras.length > 0 && (
-                      <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-lg flex items-center justify-between">
-                        <span className="text-[10px] text-emerald-800 font-bold">Subtotal de Extras</span>
-                        <span className="font-mono font-bold text-slate-900">${extrasCostos.toFixed(2)}</span>
+                    <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-lg flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-[10px] text-emerald-900">
+                        <span>Adultos ({numAdults} × ${selectedTour.precioAdulto})</span>
+                        <span className="font-mono font-bold">${costCalculations.costAdults.toFixed(2)}</span>
                       </div>
-                    )}
+                      {Number(numKids) > 0 && (
+                        <div className="flex items-center justify-between text-[10px] text-emerald-900">
+                          <span>Niños ({numKids} × ${selectedTour.precioNino})</span>
+                          <span className="font-mono font-bold">${costCalculations.costKids.toFixed(2)}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-[10px] text-emerald-900">
+                        <span>Extras seleccionados</span>
+                        <span className="font-mono font-bold">${extrasCostos.toFixed(2)}</span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1.5 border-t border-emerald-200">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">Total estimado</span>
+                        <span className="font-mono text-base font-black text-slate-900">${costCalculations.total.toFixed(2)}</span>
+                      </div>
+                      <p className="text-[9px] text-emerald-700 leading-snug">El total final se confirma en el paso de pago.</p>
+                    </div>
 
-                      <div className="flex justify-end pt-3">
+                      <div className="flex items-center justify-between pt-3">
+                        <button type="button" onClick={() => setClientSubTab('catalog')} className="text-[11px] font-bold text-slate-500 hover:text-sky-700 cursor-pointer">
+                          ← Volver a los tours
+                        </button>
                         <button type="button" onClick={avanzarPasoReserva} className="tbc-btn px-7 py-3 text-xs cursor-pointer">
                           Continuar a tus datos <ArrowRight size={14} />
                         </button>
