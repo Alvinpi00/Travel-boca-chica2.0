@@ -506,6 +506,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         if (!bookingsErr && dbBookings) {
           const mappedBookings: Booking[] = dbBookings.map((b: any) => ({
             id: b.id,
+            userId: b.user_id || undefined,
             clienteId: b.client_id || undefined,
             nombreCliente: b.nombre_cliente,
             telefonoCliente: b.telefono_cliente,
@@ -3961,7 +3962,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
               fechaCaducidad: t.fecha_caducidad || null,
             }))
           );
-          void sincronizarPuntosVigentes(userId);
+          if (rol === 'cliente') void sincronizarPuntosVigentes(userId);
         } catch (err) {
           console.warn('No se pudo restaurar el historial de puntos:', err);
         }

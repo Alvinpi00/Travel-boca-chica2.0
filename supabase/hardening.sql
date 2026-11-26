@@ -57,6 +57,27 @@ CREATE POLICY bookings_delete_admin ON public.bookings
     )
   );
 
+-- El cliente puede ver sus propias reservas tras recargar la página.
+DROP POLICY IF EXISTS bookings_select_own ON public.bookings;
+CREATE POLICY bookings_select_own ON public.bookings
+  FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+-- El cliente puede ver sus movimientos de puntos; el staff puede ver todos para acreditar.
+DROP POLICY IF EXISTS loyalty_select_own ON public.loyalty_transactions;
+CREATE POLICY loyalty_select_own ON public.loyalty_transactions
+  FOR SELECT TO authenticated USING (
+    user_id = auth.uid()
+    OR EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = auth.uid() AND p.activo = true
+        AND p.rol IN ('administrador', 'operador')
+    )
+  );
+
+DROP POLICY IF EXISTS loyalty_insert_auth ON public.loyalty_transactions;
+CREATE POLICY loyalty_insert_auth ON public.loyalty_transactions
+  FOR INSERT TO authenticated WITH CHECK (true);
+
 DROP POLICY IF EXISTS clients_insert_public ON public.clients;
 DROP POLICY IF EXISTS clients_select_staff ON public.clients;
 CREATE POLICY clients_insert_public ON public.clients
