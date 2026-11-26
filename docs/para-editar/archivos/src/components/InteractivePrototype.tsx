@@ -485,13 +485,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         if (clientsErr && !String(clientsErr.message || '').includes('permission denied')) throw clientsErr;
 
         if (!clientsErr && (!dbClients || dbClients.length === 0)) {
-          const seedPayload = MOCK_CLIENTS.map(c => ({
-            nombre: c.nombre,
-            telefono: c.telefono,
-            email: c.email || `${c.nombre.toLowerCase().replace(/\s+/g, '')}@gmail.com`
-          }));
-          const { error: insertErr } = await supabase.from('clients').insert(seedPayload);
-          if (insertErr) throw insertErr;
+          // La tabla vacía es un estado válido: no resembrar clientes de prueba.
+          setClients([]);
         } else if (!clientsErr && dbClients && dbClients.length > 0) {
           const mappedClients: Client[] = dbClients.map((c: any) => ({
             id: c.id,
