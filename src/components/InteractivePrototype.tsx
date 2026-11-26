@@ -19,6 +19,8 @@ import ExtrasSelector from './ExtrasSelector';
 import { aplicarCanjeAPuntosDisponibles, calcularPuntosPorPago, puntosAaDolares, reversalDePuntosSiCancelada } from '../lib/points';
 import { construirEnlaceWhatsApp } from '../lib/whatsapp';
 import { calcularCupos, todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
+import { useScrollHeader } from '../hooks/useScrollHeader';
+import { ScrollProgress } from './ui';
 import bocaChicaImg from '../assets/images/boca_chica_boat_island_1783313997101.jpg';
 import { 
   Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
@@ -54,6 +56,8 @@ interface InteractivePrototypeProps {
 }
 
 export default function InteractivePrototype(props: InteractivePrototypeProps = {}) {
+  const { hidden: navHidden } = useScrollHeader();
+
   // Simulator state: Load from local storage if exists, otherwise use initial mock data
   const [bookings, setBookings] = useState<Booking[]>(() => {
     const saved = localStorage.getItem('tbc_bookings_prod');
@@ -4409,8 +4413,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* ========================================================================= */}
         {(persona === 'cliente_invitado' || persona === 'cliente') && (
           <div className="flex flex-col gap-6" id="client-view-container">
+            <ScrollProgress />
             {/* Navegación principal — barra teal estilo sitio oficial */}
-            <nav className="sticky top-[72px] z-40 -mx-4 sm:-mx-6 lg:-mx-8 -mt-7 sm:-mt-10 bg-sky-600 px-4 sm:px-6 lg:px-8 shadow-[0_16px_34px_-22px_rgba(13,48,52,0.9)]">
+            <nav className={`sticky top-[72px] z-40 -mx-4 sm:-mx-6 lg:-mx-8 -mt-7 sm:-mt-10 bg-sky-600 px-4 sm:px-6 lg:px-8 shadow-[0_16px_34px_-22px_rgba(13,48,52,0.9)] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              navHidden && !showLoginPortal ? '-translate-y-full' : 'translate-y-0'
+            }`}>
               <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
                 <div className="hidden sm:flex items-center gap-7">
                   <button

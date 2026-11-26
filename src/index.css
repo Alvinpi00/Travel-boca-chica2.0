@@ -634,3 +634,95 @@ h1, h2, h3, h4, h5, h6 {
   pointer-events: none;
   opacity: 0.5;
 }
+/* ═══════════════════════════════════════════════════════════════
+   AJUSTES AL index.css — pega este bloque AL FINAL del archivo
+   (o reemplaza las reglas indicadas). Todo anima transform/opacity.
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 1) Fondo fijo sin repaint en cada scroll.
+      `background-attachment: fixed` en body fuerza repintado continuo
+      y iOS lo ignora. Mover los degradados a una capa fija compuesta. */
+body { background-image: none; background-attachment: scroll; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1200px 600px at 92% -10%, rgba(60, 143, 139, 0.10), transparent 62%),
+    radial-gradient(950px 520px at -6% 6%, rgba(165, 229, 217, 0.28), transparent 58%);
+}
+
+/* 2) Ken Burns: una sola pasada lenta que aterriza, en vez de
+      oscilar para siempre (movimiento constante sin motivo). */
+.tbc-hero-media {
+  animation: tbc-kenburns 26s var(--tbc-ease-out) forwards;
+  will-change: transform;
+}
+
+/* 3) Reveal por CSS: si no hay JS el contenido NO debe quedar invisible. */
+@media (scripting: none) {
+  .tbc-reveal, .tbc-reveal-left, .tbc-reveal-right, .tbc-reveal-scale {
+    opacity: 1; transform: none;
+  }
+}
+
+/* 4) Feedback táctil en botones (micro, 150 ms). */
+.tbc-btn, .tbc-btn-light, .tbc-btn-dark { will-change: transform; }
+.tbc-btn:active, .tbc-btn-light:active, .tbc-btn-dark:active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: 0.1s;
+}
+.tbc-btn:disabled, .tbc-btn-light:disabled, .tbc-btn-dark:disabled {
+  opacity: 0.55; transform: none; cursor: not-allowed; box-shadow: none;
+}
+
+/* 5) Zoom progresivo de imagen en tarjetas (solo dispositivos con hover,
+      para no dispararse con el primer toque en móvil). */
+.tbc-zoom { overflow: hidden; }
+.tbc-zoom img, .tbc-zoom .tbc-zoom-target {
+  transition: transform 0.9s var(--tbc-ease-premium);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tbc-zoom:hover img, .tbc-zoom:hover .tbc-zoom-target { transform: scale(1.06); }
+  .tbc-card-hover:hover { transform: translateY(-4px); }
+}
+@media (hover: none) {
+  .tbc-card-hover:hover, .tbc-card-glass:hover, .tbc-card-dark:hover,
+  .tbc-hover-lift:hover, .tbc-hover-scale:hover { transform: none; }
+}
+
+/* 6) Subrayado animado para enlaces de navegación. */
+.tbc-link {
+  position: relative;
+  display: inline-block;
+}
+.tbc-link::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -3px;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.35s var(--tbc-ease-premium);
+}
+.tbc-link:hover::after, .tbc-link[aria-current="page"]::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+
+/* 7) Header sticky: que los anclajes no queden tapados. */
+html { scroll-padding-top: 96px; }
+
+/* 8) Pausar animaciones infinitas decorativas cuando no se ven
+      (añade la clase .is-offscreen desde un IntersectionObserver si usas floaty/float). */
+.is-offscreen, .is-offscreen * { animation-play-state: paused !important; }
+
+/* 9) Reduced motion: complementa el bloque existente. */
+@media (prefers-reduced-motion: reduce) {
+  .tbc-hero-media { animation: none; }
+  .tbc-zoom:hover img, .tbc-card-hover:hover, .tbc-hover-lift:hover { transform: none; }
+  .tbc-link::after { transition: none; }
+}

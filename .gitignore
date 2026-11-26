@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 DOCUMENTATION_RUP_OPENUP.md
+# Material de referencia aportado por el usuario; ya fue integrado en src/
+aplicables/
