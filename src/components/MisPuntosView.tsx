@@ -88,24 +88,20 @@ export default function MisPuntosView({
     let activo = true;
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('loyalty_transactions')
-          .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at, fecha_caducidad')
-          .eq('user_id', profile.id)
-          .order('created_at.desc')
-          .limit(100);
+        const { data, error } = await supabase.rpc('historial_puntos', {
+          p_email: profile.email || '',
+          p_telefono: profile.telefono || '',
+        });
         if (error) throw error;
         if (activo) {
           setHistorialDirecto(
-            (data || []).map((t: any) => ({
+            (Array.isArray(data) ? data : []).map((t: any) => ({
               id: t.id,
-              userId: t.user_id,
-              bookingId: t.booking_id,
               puntos: t.puntos,
               tipo: t.tipo,
               descripcion: t.descripcion || '',
-              createdAt: t.created_at || new Date().toISOString(),
-              fechaCaducidad: t.fecha_caducidad || null,
+              createdAt: t.createdAt || new Date().toISOString(),
+              fechaCaducidad: t.fechaCaducidad || null,
             }))
           );
         }
@@ -114,7 +110,7 @@ export default function MisPuntosView({
       }
     })();
     return () => { activo = false; };
-  }, [profile?.id]);
+  }, [profile?.id, profile?.email, profile?.telefono]);
 
   // Historial desde la primera transferencia/movimiento registrado.
   const movimientosOrdenados = [...historialBase].sort(

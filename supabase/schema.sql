@@ -254,6 +254,36 @@ CREATE INDEX IF NOT EXISTS idx_bookings_estado ON public.bookings (estado);
 CREATE INDEX IF NOT EXISTS idx_loyalty_transactions_user_id ON public.loyalty_transactions (user_id);
 
 -- --------------------------------------------------------------------------
+
+-- Historial de puntos accesible por el cliente sin depender de RLS de lectura directa.
+CREATE OR REPLACE FUNCTION public.historial_puntos(p_email TEXT, p_telefono TEXT)
+RETURNS JSONB
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', t.id,
+      'puntos', t.puntos,
+      'tipo', t.tipo,
+      'descripcion', t.descripcion,
+      'createdAt', t.created_at,
+      'fechaCaducidad', t.fecha_caducidad
+    ) ORDER BY t.created_at
+  ), '[]'::jsonb)
+  FROM public.loyalty_transactions t
+  JOIN public.profiles p ON p.id = t.user_id
+  WHERE (nullif(trim(coalesce(p_email, '')), '') IS NOT NULL
+         AND lower(p.email) = lower(trim(p_email)))
+     OR (nullif(trim(coalesce(p_telefono, '')), '') IS NOT NULL
+         AND regexp_replace(coalesce(p.telefono, ''), '\D', '', 'g') =
+             regexp_replace(p_telefono, '\D', '', 'g'));
+$$;
+
+REVOKE ALL ON FUNCTION public.historial_puntos(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.historial_puntos(TEXT, TEXT) TO anon, authenticated;
+
 -- Avisar al visitante si el correo o celular ya pertenece a una cuenta.
 CREATE OR REPLACE FUNCTION public.cuenta_existe(p_email TEXT, p_telefono TEXT)
 RETURNS BOOLEAN
