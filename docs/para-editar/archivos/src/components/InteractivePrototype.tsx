@@ -1688,14 +1688,40 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const aplicarPuntosReserva = async (booking: Booking, puntosCanjeados: number, puntosGanados: number) => {
     if (puntosCanjeados <= 0 && puntosGanados <= 0) return;
 
-    let ownerId = booking.userId || '';
-    if (!ownerId && isSupabaseConfigured && supabase) {
+    // La cuenta se resuelve por id/correo/teléfono (NUNCA por el nombre escrito en la reserva).
+    let ownerId = '';
+    let ownerFila: any = null;
+    if (isSupabaseConfigured && supabase) {
       try {
-        let q = supabase.from('profiles').select('id, puntos_totales, nombre, email, telefono');
-        if (booking.emailCliente) q = q.eq('email', booking.emailCliente);
-        else if (booking.telefonoCliente) q = q.eq('telefono', booking.telefonoCliente);
-        const { data } = await q.maybeSingle();
-        if (data?.id) ownerId = data.id;
+        const campos = 'id, nombre, telefono, email, rol, activo, puntos_totales';
+        const email = String(booking.emailCliente || '').trim().toLowerCase();
+        const tel = String(booking.telefonoCliente || '').replace(/\D/g, '');
+
+        if (booking.userId) {
+          const { data } = await supabase.from('profiles').select(campos).eq('id', booking.userId).maybeSingle();
+          if (data) { ownerFila = data; ownerId = data.id; }
+        }
+        if (!ownerFila && email) {
+          const { data } = await supabase.from('profiles').select(campos).ilike('email', email).maybeSingle();
+          if (data) { ownerFila = data; ownerId = data.id; }
+        }
+        if (!ownerFila && tel) {
+          const { data } = await supabase.from('profiles').select(campos);
+          ownerFila = (data || []).find((p: any) => String(p.telefono || '').replace(/\D/g, '') === tel) || null;
+          if (ownerFila) ownerId = ownerFila.id;
+        }
+        // Último recurso: ficha de clients -> perfil con ese correo/teléfono.
+        if (!ownerFila && (email || tel)) {
+          const { data: fichas } = await supabase.from('clients').select('email, telefono');
+          const ficha = (fichas || []).find((c: any) =>
+            (email && String(c.email || '').toLowerCase() === email) ||
+            (tel && String(c.telefono || '').replace(/\D/g, '') === tel)
+          );
+          if (ficha) {
+            const { data } = await supabase.from('profiles').select(campos).ilike('email', String(ficha.email || '').toLowerCase()).maybeSingle();
+            if (data) { ownerFila = data; ownerId = data.id; }
+          }
+        }
       } catch (err) {
         console.warn('No se pudo resolver el dueño de la reserva para puntos:', err);
       }
@@ -1732,19 +1758,31 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (profile?.id === ownerId) {
       setProfile(prev => prev ? { ...prev, puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta) } : prev);
     }
-    setEquipoPerfiles(prev => prev.map(p => p.id === ownerId ? { ...p, puntosTotales: Math.max(0, (p.puntosTotales || 0) + delta) } : p));
+    const perfilActualizado: Profile = {
+      id: ownerId,
+      nombre: ownerFila?.nombre ?? null,
+      telefono: ownerFila?.telefono ?? null,
+      email: ownerFila?.email || booking.emailCliente || '',
+      rol: ownerFila?.rol || 'cliente',
+      activo: ownerFila?.activo ?? true,
+      puntosTotales: Math.max(0, (ownerFila?.puntos_totales || 0) + delta),
+    };
+    setEquipoPerfiles(prev => prev.some(p => p.id === ownerId)
+      ? prev.map(p => p.id === ownerId ? { ...p, puntosTotales: perfilActualizado.puntosTotales } : p)
+      : [...prev, perfilActualizado]);
     setLoyaltyTransactions(prev => [...movimientos, ...prev]);
-    if (puntosGanados > 0) {
-      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, puntosGanados } : b));
-    }
+    setBookings(prev => prev.map(b => b.id === booking.id
+      ? { ...b, userId: b.userId || ownerId, puntosGanados: puntosGanados || b.puntosGanados }
+      : b));
 
     if (isSupabaseConfigured && supabase) {
       try {
         const { data: perfil } = await supabase.from('profiles').select('puntos_totales').eq('id', ownerId).maybeSingle();
         await supabase.from('profiles').update({ puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta) }).eq('id', ownerId);
-        if (puntosGanados > 0) {
-          await supabase.from('bookings').update({ puntos_ganados: puntosGanados }).eq('id', booking.id);
-        }
+        await supabase.from('bookings').update({
+          user_id: booking.userId || ownerId,
+          puntos_ganados: puntosGanados || booking.puntosGanados || 0,
+        }).eq('id', booking.id);
         for (const mv of movimientos) {
           await supabase.from('loyalty_transactions').insert({
             user_id: mv.userId,
