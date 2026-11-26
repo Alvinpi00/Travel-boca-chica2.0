@@ -23,5 +23,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "dist", "aplicables"]
+  "exclude": ["node_modules", "dist", "aplicables", "docs/para-editar/archivos"]
 }

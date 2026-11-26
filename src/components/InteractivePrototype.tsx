@@ -21,6 +21,9 @@ import { construirEnlaceWhatsApp } from '../lib/whatsapp';
 import { calcularCupos, todayISO, isValidFutureDate, validarComprobante } from '../lib/bookingRules';
 import { useScrollHeader } from '../hooks/useScrollHeader';
 import { ScrollProgress } from './ui';
+import { motion } from 'motion/react';
+import { SPRING } from '../lib/motion';
+import { Reveal, HeroLines, HeroFade, ScrollCue, ParallaxImage } from './ui';
 import bocaChicaImg from '../assets/images/boca_chica_boat_island_1783313997101.jpg';
 import { 
   Compass, Calendar, DollarSign, FileCheck, CheckCircle2, 
@@ -4084,7 +4087,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       
       {/* DIAGNOSTIC AND CONFIGURATION MODAL */}
       {false && (
-        <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in" id="diagnostic-modal">
+        <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 tbc-modal" id="diagnostic-modal">
           <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 flex flex-col gap-6">
             
             {/* Header */}
@@ -4424,29 +4427,29 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     onClick={() => { setClientSubTab('about'); closeLoginPortal(); }}
                     className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
                       clientSubTab === 'about' && !showLoginPortal
-                        ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-sky-300'
+                        ? 'text-white'
                         : 'text-white/70 hover:text-white'
                     }`}
                     id="client-subtab-about"
-                  >Inicio</button>
+                  >Inicio{clientSubTab === 'about' && !showLoginPortal && <motion.span layoutId="client-nav-indicator" className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-sky-300" transition={SPRING} />}</button>
                   <button
                     onClick={() => { setClientSubTab('catalog'); closeLoginPortal(); }}
                     className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
                       clientSubTab === 'catalog' && !showLoginPortal
-                        ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-sky-300'
+                        ? 'text-white'
                         : 'text-white/70 hover:text-white'
                     }`}
                     id="client-subtab-catalog"
-                  >Tours</button>
+                  >Tours{clientSubTab === 'catalog' && !showLoginPortal && <motion.span layoutId="client-nav-indicator" className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-sky-300" transition={SPRING} />}</button>
                   <button
                     onClick={() => { setClientSubTab('track'); closeLoginPortal(); }}
                     className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
                       clientSubTab === 'track' && !showLoginPortal
-                        ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-sky-300'
+                        ? 'text-white'
                         : 'text-white/70 hover:text-white'
                     }`}
                     id="client-subtab-track"
-                  >Consultar Reserva</button>
+                  >Consultar Reserva{clientSubTab === 'track' && !showLoginPortal && <motion.span layoutId="client-nav-indicator" className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-sky-300" transition={SPRING} />}</button>
                   {!profile && (
                     <button
                       onClick={openLoginPortal}
@@ -4459,11 +4462,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       onClick={() => { setClientSubTab('mis_puntos'); closeLoginPortal(); }}
                       className={`relative py-4 text-[12.5px] font-display font-semibold uppercase tracking-[0.14em] transition-colors ${
                         clientSubTab === 'mis_puntos' && !showLoginPortal
-                          ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-sky-300'
+                          ? 'text-white'
                           : 'text-white/70 hover:text-white'
                       }`}
                       id="client-subtab-mis-puntos"
-                    >Mis Puntos</button>
+                    >Mis Puntos{clientSubTab === 'mis_puntos' && !showLoginPortal && <motion.span layoutId="client-nav-indicator" className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-sky-300" transition={SPRING} />}</button>
                   )}
                 </div>
                 {/* Navegación móvil: enlaces deslizables */}
@@ -5151,32 +5154,30 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         }}
                       />
                       <div className="relative h-full max-w-7xl mx-auto px-5 sm:px-8 flex flex-col justify-end pb-16 sm:pb-20">
-                        <span className="self-start inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-display font-semibold uppercase tracking-[0.2em] text-white bg-white/12 border border-white/25 rounded-full px-4 py-2 backdrop-blur-md">
+                        <HeroFade delay={0.05} className="self-start"><span className="self-start inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-display font-semibold uppercase tracking-[0.2em] text-white bg-white/12 border border-white/25 rounded-full px-4 py-2 backdrop-blur-md">
                           <span className="h-1.5 w-1.5 rounded-full bg-sky-300" />
                           Sitio oficial · Boca Chica, Chiriquí
-                        </span>
-                        <span className="font-script text-sky-300 text-4xl sm:text-6xl leading-[0.9] mt-5">Siente la magia</span>
-                        <h1 className="font-display font-bold uppercase text-white text-[17vw] sm:text-8xl lg:text-[124px] leading-[0.84] tracking-[-0.03em] mt-1">
-                          Golfo de<br />
-                          <span className="text-sky-300">Chiriquí</span>
-                        </h1>
-                        <p className="text-white/80 text-sm sm:text-base leading-relaxed max-w-xl mt-4">
+                        </span></HeroFade>
+                        <HeroFade delay={0.12}><span className="font-script text-sky-300 text-4xl sm:text-6xl leading-[0.9] mt-5">Siente la magia</span></HeroFade>
+                        <HeroLines className="font-display font-bold uppercase text-white text-[17vw] sm:text-8xl lg:text-[124px] leading-[0.84] tracking-[-0.03em] mt-1" delay={0.2} lines={['Golfo de', <span key="c" className="text-sky-300">Chiriquí</span>]} />
+                        <HeroFade delay={0.75}><p className="text-white/80 text-sm sm:text-base leading-relaxed max-w-xl mt-4">
                           Pasadías y recorridos por las islas del Pacífico panameño, desde el puerto de Boca Chica. Elige tu tour y reserva en línea.
-                        </p>
-                        <div className="flex flex-wrap gap-3 mt-6">
+                        </p></HeroFade>
+                        <HeroFade delay={0.9}><div className="flex flex-wrap gap-3 mt-6">
                           <button onClick={() => setClientSubTab('catalog')} className="tbc-btn-light px-7 py-3.5 text-sm cursor-pointer">
                             <Compass size={17} /> Ver excursiones
                           </button>
                           <button onClick={() => { setClientSubTab('track'); closeLoginPortal(); }} className="inline-flex items-center gap-2 font-display font-semibold uppercase tracking-[0.06em] text-sm px-7 py-3.5 rounded-full border border-white/55 text-white hover:bg-white/12 transition-all cursor-pointer">
                             <Search size={16} /> Consultar mi reserva
                           </button>
-                        </div>
+                        </div></HeroFade>
                       </div>
+                      <ScrollCue className="absolute bottom-6 right-6 sm:right-10 hidden sm:flex" />
 
                     </section>
 
                     {/* ══════════ BIENVENIDA EDITORIAL ══════════ */}
-                    <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center w-full">
+                    <Reveal as="section" amount={0.12} y={20} className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center w-full">
                       <div className="relative h-[380px] sm:h-[480px]">
                         <img loading="lazy"
                           src="/ig/ig4.jpg"
@@ -5213,10 +5214,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           ))}
                         </div>
                       </div>
-                    </section>
+                    </Reveal>
 
                     {/* ══════════ PAQUETES DESTACADOS ══════════ */}
-                    <section data-reveal className="bg-sky-50/70 border-y border-sky-100/70">
+                    <Reveal as="section" amount={0.12} y={20} className="bg-sky-50/70 border-y border-sky-100/70">
                       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-9">
                           <div>
@@ -5266,10 +5267,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           ))}
                         </div>
                       </div>
-                    </section>
+                    </Reveal>
 
                     {/* ══════════ POR QUÉ NOSOTROS (DARK) ══════════ */}
-                    <section data-reveal className="relative bg-ink-900 text-white overflow-hidden tbc-noise">
+                    <Reveal as="section" amount={0.12} y={20} className="relative bg-ink-900 text-white overflow-hidden tbc-noise">
                       <div className="absolute -top-28 right-0 w-[420px] h-[420px] rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
                       <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
@@ -5300,10 +5301,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           ))}
                         </div>
                       </div>
-                    </section>
+                    </Reveal>
 
                     {/* ══════════ ISLAS ══════════ */}
-                    <section data-reveal className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
+                    <Reveal as="section" amount={0.12} y={20} className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-9">
                         <div>
                           <span className="tbc-section-label">Dónde vamos</span>
@@ -5334,10 +5335,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </div>
                         ))}
                       </div>
-                    </section>
+                    </Reveal>
 
                     {/* ══════════ INSTAGRAM (DARK) ══════════ */}
-                    <section data-reveal className="bg-ink-900 text-white">
+                    <Reveal as="section" amount={0.12} y={20} className="bg-ink-900 text-white">
                       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-20 w-full">
                         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
                           <div>
@@ -5378,10 +5379,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           ))}
                         </div>
                       </div>
-                    </section>
+                    </Reveal>
 
                     {/* ══════════ CTA FINAL ══════════ */}
-                    <section data-reveal className="relative bg-sky-600 overflow-hidden">
+                    <Reveal as="section" amount={0.12} y={20} className="relative bg-sky-600 overflow-hidden">
                       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-14 sm:py-16 w-full flex flex-col lg:flex-row lg:items-center justify-between gap-7">
                         <div>
                           <span className="font-script text-sky-200 text-2xl sm:text-3xl leading-none">Tu próxima aventura empieza aquí</span>
@@ -5395,20 +5396,15 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </button>
                         </div>
                       </div>
-                    </section>
+                    </Reveal>
                   </div>
                 )}
 
                 {clientSubTab === 'catalog' && (
                   <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6 flex flex-col bg-white animate-fade-in">
                     {/* Portada editorial del catálogo */}
-                    <section data-reveal className="relative h-[280px] sm:h-[340px] overflow-hidden bg-ink-900">
-                      <img loading="lazy"
-                        src="/ig/ig9.jpg"
-                        alt="Lancha navegando el Golfo de Chiriquí"
-                        className="absolute inset-0 w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
+                    <section className="relative h-[280px] sm:h-[340px] overflow-hidden bg-ink-900">
+                      <div className="absolute inset-0"><ParallaxImage src="/ig/ig9.jpg" alt="Lancha navegando el Golfo de Chiriquí" className="h-full w-full" amount={28} priority /></div>
                       <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(13,48,52,.20) 0%, rgba(13,48,52,.45) 45%, rgba(13,48,52,.95) 100%)' }} />
                       <div className="relative h-full max-w-7xl mx-auto px-5 sm:px-8 flex flex-col justify-end pb-8 w-full">
                         <span className="self-start inline-flex items-center gap-2 text-[10px] font-display font-semibold uppercase tracking-[0.18em] text-white bg-white/12 border border-white/25 rounded-full px-3.5 py-1.5 backdrop-blur-md">
@@ -5426,14 +5422,15 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       <span className="text-[11px] font-display font-semibold uppercase tracking-[0.1em] text-sky-700 bg-sky-50 border border-sky-100 rounded-full px-3 py-1.5 self-start">Desde $25 p/p</span>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {toursPublicos.map((tour) => (
+                    {toursPublicos.map((tour, tourIdx) => (
                   <div
                     key={tour.id}
+                    style={{ ['--delay' as any]: `${Math.min(tourIdx, 5) * 0.08}s` }}
                     role="button"
                     tabIndex={0}
                     onClick={() => setTourDetalle(tour)}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setTourDetalle(tour); }}
-                    className="group relative rounded-[28px] overflow-hidden min-h-[470px] bg-ink-900 shadow-[0_18px_40px_-12px_rgba(13,48,52,0.28)] flex flex-col justify-end transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_28px_56px_-14px_rgba(13,48,52,0.4)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                    className="animate-slide-up group relative rounded-[28px] overflow-hidden min-h-[470px] bg-ink-900 shadow-[0_18px_40px_-12px_rgba(13,48,52,0.28)] flex flex-col justify-end transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_28px_56px_-14px_rgba(13,48,52,0.4)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
                   >
                     {/* Imagen a sangre con zoom lento al hover (estilo referencia) */}
                     <div className="absolute inset-0 overflow-hidden">
@@ -10230,7 +10227,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
           };
 
           return (
-            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in" id="invoice-modal-overlay">
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto tbc-modal" id="invoice-modal-overlay">
               <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col my-8">
                 {/* Modal Header */}
                 <div className="bg-slate-900 text-white p-4 flex justify-between items-center">
@@ -10477,7 +10474,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* RESTABLECER CONTRASEÑA MODAL (RECOVERY FLOW) */}
         {/* ========================================================================= */}
         {showResetPasswordModal && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto animate-fade-in" id="reset-password-modal-overlay">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto tbc-modal" id="reset-password-modal-overlay">
             <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden flex flex-col my-8 animate-scale-in text-xs">
               {/* Modal Header */}
               <div className="bg-slate-950 text-white p-4 flex justify-between items-center">
@@ -10623,7 +10620,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
           }
 
           return (
-            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in" id="operator-payment-modal-overlay">
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto tbc-modal" id="operator-payment-modal-overlay">
               <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col my-8 animate-scale-in">
                 {/* Modal Header */}
                 <div className="bg-slate-900 text-white p-4 flex justify-between items-center">
@@ -10843,7 +10840,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* CUSTOM CONFIRMATION DIALOG (IFRAME-PROOF) */}
         {/* ========================================================================= */}
         {confirmDialog.show && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-fade-in animate-duration-150" id="custom-confirm-overlay">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 tbc-modal animate-duration-150" id="custom-confirm-overlay">
             <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-sm w-full overflow-hidden p-5 flex flex-col gap-4 animate-scale-in">
               <div className="flex gap-3 items-start">
                 <div className="w-10 h-10 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
@@ -10906,7 +10903,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* MODAL FOR EDITING EXISTING BOOKING */}
         {/* ========================================================================= */}
         {editingBooking && (
-          <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[115] flex items-center justify-center p-4 overflow-y-auto" id="edit-booking-modal-overlay">
+          <div className="fixed inset-0 tbc-modal bg-slate-900/80 backdrop-blur-sm z-[115] flex items-center justify-center p-4 overflow-y-auto" id="edit-booking-modal-overlay">
             <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scale-in">
               <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-900 text-white">
                 <div className="flex items-center gap-2">
@@ -11137,7 +11134,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* ========================================================================= */}
         {tourDetalle && (
           <div
-            className="fixed inset-0 z-[115] flex items-center justify-center bg-ink-900/80 backdrop-blur-md p-4 animate-fade-in"
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-ink-900/80 backdrop-blur-md p-4 tbc-modal"
             onClick={() => setTourDetalle(null)}
             id="tour-detail-modal"
           >
@@ -11226,7 +11223,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
         {/* LIGHTBOX FOR RECEIPT / SCREENSHOT PREVIEW */}
         {/* ========================================================================= */}
         {lightboxUrl && (
-          <div className="fixed inset-0 bg-slate-900/85 backdrop-blur-md z-[120] flex flex-col items-center justify-center p-4 animate-fade-in" id="lightbox-overlay">
+          <div className="fixed inset-0 bg-slate-900/85 backdrop-blur-md z-[120] flex flex-col items-center justify-center p-4 tbc-modal" id="lightbox-overlay">
             <div className="bg-slate-950 text-white rounded-2xl shadow-2xl border border-slate-800 max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scale-in">
               <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-900">
                 <div className="flex items-center gap-2">

@@ -726,3 +726,14 @@ html { scroll-padding-top: 96px; }
   .tbc-zoom:hover img, .tbc-card-hover:hover, .tbc-hover-lift:hover { transform: none; }
   .tbc-link::after { transition: none; }
 }
+
+
+/* ═══════════ MODALES (overlay + panel) ═══════════
+   Se aplica con la clase .tbc-modal en el overlay: fade del fondo y
+   entrada del primer hijo (panel) con escala suave. */
+@keyframes tbc-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+.tbc-modal { animation: tbc-overlay-in 0.22s var(--tbc-ease-out) both; }
+.tbc-modal > *:first-child { animation: tbc-scale-in 0.38s var(--tbc-ease-premium) both; }
+@media (prefers-reduced-motion: reduce) {
+  .tbc-modal, .tbc-modal > *:first-child { animation: none; }
+}

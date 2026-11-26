@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * Estado del header según el scroll.
@@ -8,6 +8,8 @@ import { useEffect, useState } from 'react';
  */
 export function useScrollHeader({ threshold = 24, hideAfter = 320, delta = 8 } = {}) {
   const [state, setState] = useState({ scrolled: false, hidden: false });
+  // Ref: el cierre del efecto solo ve el estado inicial; sin esto `hidden` se reiniciaba en cada micro-scroll.
+  const hiddenRef = useRef(false);
 
   useEffect(() => {
     let lastY = window.scrollY;
@@ -16,11 +18,12 @@ export function useScrollHeader({ threshold = 24, hideAfter = 320, delta = 8 } =
     const update = () => {
       const y = window.scrollY;
       const scrolled = y > threshold;
-      let hidden = state.hidden;
+      let hidden = hiddenRef.current;
       if (Math.abs(y - lastY) > delta) {
         hidden = y > lastY && y > hideAfter;
         lastY = y;
       }
+      hiddenRef.current = hidden;
       setState((prev) =>
         prev.scrolled === scrolled && prev.hidden === hidden ? prev : { scrolled, hidden }
       );
