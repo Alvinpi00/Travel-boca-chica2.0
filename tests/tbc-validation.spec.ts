@@ -42,14 +42,14 @@ test('rechaza comprobante con formato inválido', async ({ page }) => {
   await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
 });
 
-test('impide avanzar cuando no hay cupos suficientes', async ({ page }) => {
+test('impide avanzar cuando la salida no está disponible', async ({ page }) => {
   await irAlFormulario(page);
   await page.fill('#client-form-adults', '20');
-  await expect(page.locator('#client-form-availability')).toContainText('No hay cupos suficientes');
+  await expect(page.locator('#client-form-availability')).toHaveCount(0);
   await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
 
   await expect(page.locator('#client-form-name')).toHaveCount(0);
-  await expect(page.getByText('No hay suficientes cupos')).toBeVisible();
+  await expect(page.locator('#custom-toast-container')).toContainText('No pudimos continuar');
 });
 
 test('el catálogo oculta paquetes que no están publicados', async ({ page }) => {

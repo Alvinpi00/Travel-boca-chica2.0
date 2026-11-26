@@ -816,7 +816,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         return;
       }
       if (!availability.suficiente) {
-        showToast(`No hay suficientes cupos para ${selectedDate} a las ${selectedTime}. Disponibles: ${availability.disponibles}.`, 'error');
+        showToast('No pudimos continuar con esa salida. Cambia la fecha, la hora o la cantidad de pasajeros.', 'error');
         return;
       }
       setBookingStep(1);
@@ -853,7 +853,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
 
     if (!availability.suficiente) {
-      showToast(`No hay suficientes cupos para ${selectedDate} a las ${selectedTime}. Disponibles: ${availability.disponibles}. Cambia la fecha, la hora o reduce los pasajeros.`, 'error');
+      showToast('No pudimos registrar esa salida. Cambia la fecha, la hora o la cantidad de pasajeros.', 'error');
       return;
     }
 
@@ -5746,19 +5746,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         </select>
                       </div>
                     </div>
-
-                    {!availability.suficiente && (
-                      <div className="rounded-2xl border px-4 py-3 bg-rose-50 border-rose-100 text-rose-900" id="client-form-availability">
-                        <div className="flex items-center gap-2 text-[11px]">
-                          <AlertCircle size={15} className="shrink-0" />
-                          <span>
-                            {availability.sinLanchas
-                              ? 'No hay lanchas disponibles para esa salida. Elige otra fecha u hora.'
-                              : 'No hay cupos suficientes para los pasajeros indicados. Reduce la cantidad o elige otra salida.'}
-                          </span>
-                        </div>
-                      </div>
-                    )}
 
                      <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
                       <div>
