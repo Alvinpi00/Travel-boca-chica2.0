@@ -204,7 +204,7 @@ Pantallas documentadas en el código:
 
 | Pantalla | Usuario | Componente / evidencia | Datos y acciones |
 |---|---|---|---|
-| Inicio | Turista | `:5178-5476` | Marquee eliminado, hero a sangre, CTA Ver excursiones |
+| Inicio | Turista | `:5178-5476` | Marquee eliminado, hero a sangre, CTAs “Ver excursiones” y “Consultar mi reserva” |
 | Catálogo + ficha | Turista | `:5477-5579`, modal `:11300+` | Tours publicados, carrusel, Reservar este tour |
 | Reserva | Turista | `:5580-6037` | Tour/fecha/hora/pasajeros/contacto/pago/comprobante/cupos |
 | Success / factura | Turista | `:6038-6179` | Código, total, abono, saldo, QR, PDF, WhatsApp, estado |

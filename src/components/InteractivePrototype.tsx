@@ -5160,8 +5160,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           <button onClick={() => setClientSubTab('catalog')} className="tbc-btn-light px-7 py-3.5 text-sm cursor-pointer">
                             <Compass size={17} /> Ver excursiones
                           </button>
-                          <button onClick={() => setClientSubTab('catalog')} className="inline-flex items-center gap-2 font-display font-semibold uppercase tracking-[0.06em] text-sm px-7 py-3.5 rounded-full border border-white/55 text-white hover:bg-white/12 transition-all cursor-pointer">
-                            <Compass size={17} /> Elegir tour
+                          <button onClick={() => { setClientSubTab('track'); closeLoginPortal(); }} className="inline-flex items-center gap-2 font-display font-semibold uppercase tracking-[0.06em] text-sm px-7 py-3.5 rounded-full border border-white/55 text-white hover:bg-white/12 transition-all cursor-pointer">
+                            <Search size={16} /> Consultar mi reserva
                           </button>
                         </div>
                       </div>
