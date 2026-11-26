@@ -73,21 +73,33 @@ test('Reserva: first pagar y subir comprobante, sin Tour Personalizado', async (
   await expect(page.locator('#check-custom-tour')).toHaveCount(0);
   await expect(page.getByText('Tour Personalizado', { exact: false })).toHaveCount(0);
 
-  // Los tres métodos de pago están disponibles
-  await expect(page.locator('#radio-payment-yappy')).toBeVisible();
-  await expect(page.locator('#radio-payment-ach')).toBeVisible();
-  await expect(page.locator('#radio-payment-paypal')).toBeVisible();
-  await page.locator('#radio-payment-paypal').check();
-
-  // Extras siguen funcionando
-  await expect(page.locator('[id^="extra-card-"]').first()).toBeVisible();
+  // Paso 1: extras siguen funcionando (jet ski por horas, día completo y almuerzo a $5)
+  await expect(page.locator('[id^="extra-card-"]')).toHaveCount(3);
+  await expect(page.locator('#extra-card-extra-almuerzo')).toContainText('$5.00');
+  await expect(page.locator('#extra-card-extra-jet-ski-dia')).toContainText('Pago único');
   await page.locator('[id^="extra-card-extra-jet-ski-1h"]').first().click();
   await expect(page.locator('#extra-remove-extra-jet-ski-1h')).toBeVisible();
   await page.locator('#extra-remove-extra-jet-ski-1h').click();
   await expect(page.locator('#extra-remove-extra-jet-ski-1h')).toHaveCount(0);
 
+  // No se puede avanzar sin completar el paso 1
+  await page.locator('#client-form-date').fill('2020-01-01');
+  await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
+  await expect(page.locator('#client-form-name')).toHaveCount(0);
+  await page.locator('#client-form-date').fill('2030-01-15');
+
+  // Paso 2: datos de contacto
+  await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
+  await expect(page.locator('#client-form-name')).toBeVisible();
   await page.fill('#client-form-name', 'Ana Prueba');
   await page.fill('#client-form-phone', '+507 6688-1234');
+
+  // Paso 3: payment methods
+  await page.getByRole('button', { name: /Continuar al pago/ }).click();
+  await expect(page.locator('#radio-payment-yappy')).toBeVisible();
+  await expect(page.locator('#radio-payment-ach')).toBeVisible();
+  await expect(page.locator('#radio-payment-paypal')).toBeVisible();
+  await page.locator('#radio-payment-paypal').check();
 
   // Sin comprobante no se puede reservar
   await expect(page.locator('#btn-client-form-submit')).toBeDisabled();

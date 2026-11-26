@@ -281,14 +281,9 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.tour_extras (id, nombre, descripcion, precio, tipo_cobro, nota_operativa, activo)
 VALUES
-  ('extra-jet-ski-1h',   'Jet Ski (1 hora)', 'Alquiler del patinete para una partida rápida.', 85,  'por_hora', 'Se entrega y opera en la isla predeterminada del tour.', true),
-  ('extra-jet-ski-dia',  'Jet Ski (Día completo)', 'Patinete para disfrutar durante todo el día de la isla.', 450, 'por_dia', 'Disponible desde la salida del tour hasta la vuelta al muelle.', true),
-  ('extra-snorkel',      'Kit Snorkel (1 día)', 'Máscara, tubo y lengüeta para observar la vida marina.', 30, 'por_dia', NULL, true),
-  ('extra-almuerzo',     'Almuerzo Típico', 'Almuerzo criollo servido en la playa de la isla.', 35, 'por_dia', NULL, true),
-  ('extra-guia-adjunto', 'Guía Adjunto (1 día)', 'Guía electoral adicional para grupos grandes.', 45, 'por_dia', NULL, true),
-  ('extra-traslado',     'Traslado Terrestre', 'Traslado por ruta terrestre (alternativa al transporte marítimo).', 30, 'fijo', NULL, true),
-  ('extra-hielera',      'Hielera Preparada (1 día)', 'Hielera preparada con hielo congelado para la visita.', 25, 'por_dia', NULL, true)
-ON CONFLICT (id) DO NOTHING;
+  ('extra-jet-ski-1h',   'Jet Ski (por hora)', 'WaveRunner Yamaha con chaleco y combustible incluidos.', 85,  'por_hora', 'Selecciona cuántas horas deseas alquilarlo.', true),
+  ('extra-jet-ski-dia',  'Jet Ski (día completo)', 'Patinete disponible desde la salida hasta el regreso al muelle.', 450, 'fijo', 'Una sola unidad por reserva; no requiere cantidad.', true),
+  ('extra-almuerzo',     'Almuerzo Típico', 'Almuerzo criollo servido en la playa de la isla.', 5, 'por_persona', 'Selecciona cuántos almuerzos necesitas.', true);
 
 INSERT INTO public.local_recommendations
   (id, tipo, nombre, zona, distancia_muelle, rango_precio, descripcion, imagen, whatsapp, maps_url, activo)

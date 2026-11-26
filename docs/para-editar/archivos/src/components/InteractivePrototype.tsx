@@ -624,6 +624,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [clientPhone, setClientPhone] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [clientNotes, setClientNotes] = useState('');
+  const [bookingStep, setBookingStep] = useState(0);
   const [clientPaymentMethod, setClientPaymentMethod] = useState<PaymentMethod>('Yappy');
   const [tourDetalle, setTourDetalle] = useState<Tour | null>(null);
   const [justCreatedBooking, setJustCreatedBooking] = useState<Booking | null>(null);
@@ -795,9 +796,43 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (input) input.value = '';
   };
 
+  // Avance por pasos: no se puede seguir sin completar el apartado actual.
+  const avanzarPasoReserva = () => {
+    if (bookingStep === 0) {
+      if (!selectedTourId) {
+        showToast('Selecciona un tour para continuar.', 'error');
+        return;
+      }
+      if (!isValidFutureDate(selectedDate)) {
+        showToast('Selecciona una fecha válida a partir de hoy.', 'error');
+        return;
+      }
+      if (!(Number(numAdults) > 0)) {
+        showToast('Indica al menos 1 adulto para continuar.', 'error');
+        return;
+      }
+      if (!availability.suficiente) {
+        showToast(`No hay suficientes cupos para ${selectedDate} a las ${selectedTime}. Disponibles: ${availability.disponibles}.`, 'error');
+        return;
+      }
+      setBookingStep(1);
+    } else if (bookingStep === 1) {
+      if (!clientName.trim() || !clientPhone.trim()) {
+        showToast('Nombre y Teléfono son campos requeridos.', 'error');
+        return;
+      }
+      setBookingStep(2);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   // Handle Client Booking creation
   const handleClientBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (bookingStep !== 2) {
+      avanzarPasoReserva();
+      return;
+    }
     if (!clientName.trim() || !clientPhone.trim()) {
       showToast('Nombre y Teléfono son campos requeridos.', 'error');
       return;
@@ -5477,6 +5512,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedTourId(tour.id);
+                            setBookingStep(0);
                             setClientSubTab('booking_form');
                           }}
                           className="tbc-btn-light h-11 px-5 text-[13px] shrink-0 cursor-pointer"
@@ -5508,7 +5544,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       { n: '02', label: 'Tus datos' },
                       { n: '03', label: 'Pago y comprobante' },
                     ].map((step, i) => {
-                      const pasoActual = bookingReceiptUrl ? 2 : (clientName.trim() && clientPhone.trim() ? 1 : 0);
+                      const pasoActual = bookingStep;
                       return (
                         <div key={step.n} className="flex items-center gap-2">
                           <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[10px] font-display font-bold uppercase tracking-[0.1em] ${i === pasoActual ? 'bg-ink-900 text-sky-300' : i < pasoActual ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-sky-50 text-sky-700 border border-sky-100'}`}>
@@ -5522,8 +5558,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 </div>
 
                 <form onSubmit={handleClientBookingSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                  {/* Left Column - Details */}
-                  <div className="md:col-span-7 flex flex-col gap-4">
+                  {/* Paso 1: tu salida */}
+                  {bookingStep === 0 && (
+                  <div className="md:col-span-12 flex flex-col gap-4">
                     <div className="flex items-center gap-3 pb-1">
                       <span className="tbc-step-num">01</span>
                       <span className="tbc-form-section-title">Elige tu salida</span>
@@ -5682,9 +5719,37 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                     </div>
 
+                    <div className="pt-4 border-t border-slate-100">
+                      <h5 className="text-xs font-bold uppercase text-slate-400 tracking-wider mb-2">Extras adicionales</h5>
+                    <ExtrasSelector
+                      extras={tourExtras}
+                      selected={selectedExtras}
+                      onChange={setSelectedExtras}
+                    />
+
+                    {selectedExtras.length > 0 && (
+                      <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-lg flex items-center justify-between">
+                        <span className="text-[10px] text-emerald-800 font-bold">Subtotal de Extras</span>
+                        <span className="font-mono font-bold text-slate-900">${extrasCostos.toFixed(2)}</span>
+                      </div>
+                    )}
+
+                      <div className="flex justify-end pt-3">
+                        <button type="button" onClick={avanzarPasoReserva} className="tbc-btn px-7 py-3 text-xs cursor-pointer">
+                          Continuar a tus datos <ArrowRight size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  )}
+
+                  {/* Paso 2: tus datos */}
+                  {bookingStep === 1 && (
+                  <div className="md:col-span-12 flex flex-col gap-4">
                     <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
                       <div className="flex items-center gap-3">
                         <span className="tbc-step-num">02</span>
+
                         <span className="tbc-form-section-title">Tus datos de contacto</span>
                       </div>
                       <h5 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Datos de Contacto</h5>
@@ -5737,11 +5802,21 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           id="client-form-notes"
                         />
                       </div>
+                    <div className="flex items-center justify-between pt-4 border-t border-slate-100">
+                      <button type="button" onClick={() => setBookingStep(0)} className="text-[11px] font-bold text-slate-500 hover:text-sky-700 cursor-pointer">
+                        ← Volver a tu salida
+                      </button>
+                      <button type="button" onClick={avanzarPasoReserva} className="tbc-btn px-7 py-3 text-xs cursor-pointer">
+                        Continuar al pago <ArrowRight size={14} />
+                      </button>
                     </div>
                   </div>
+                  </div>
+                  )}
 
-                  {/* Right Column - Summary & Method */}
-                  <div className="md:col-span-5 bg-sky-50/70 border border-sky-100 rounded-[24px] p-5 flex flex-col gap-4 h-fit tbc-summary">
+                  {/* Paso 3: pago y comprobante */}
+                  {bookingStep === 2 && (
+                  <div className="md:col-span-12 max-w-3xl mx-auto w-full bg-sky-50/70 border border-sky-100 rounded-[24px] p-5 flex flex-col gap-4 h-fit tbc-summary">
                     <div className="flex items-center justify-between gap-3 pb-2 border-b border-sky-100">
                       <div className="flex items-center gap-3">
                         <span className="tbc-step-num">03</span>
@@ -5878,20 +5953,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       )}
                     </div>
 
-                    {/* --- EXTRAS (actual) --- */}
-                    <ExtrasSelector
-                      extras={tourExtras}
-                      selected={selectedExtras}
-                      onChange={setSelectedExtras}
-                    />
-
-                    {selectedExtras.length > 0 && (
-                      <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-lg flex items-center justify-between">
-                        <span className="text-[10px] text-emerald-800 font-bold">Subtotal de Extras</span>
-                        <span className="font-mono font-bold text-slate-900">${extrasCostos.toFixed(2)}</span>
-                      </div>
-                    )}
-
                     {/* --- CANJE DE PUNTOS (actual): solo con sesión iniciada --- */}
                     {profile && (
                     <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
@@ -5933,6 +5994,12 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
                     )}
 
+                    <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+                      <button type="button" onClick={() => setBookingStep(1)} className="text-[11px] font-bold text-slate-500 hover:text-sky-700 cursor-pointer">
+                        ← Volver a tus datos
+                      </button>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Paso 3 de 3</span>
+                    </div>
                     <button
                       type="submit"
                       disabled={!bookingReceiptUrl || bookingReceiptUploading || !availability.suficiente}
@@ -5948,6 +6015,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         : 'Tu reserva quedará en espera de aprobación. Te confirmaremos por WhatsApp.'}
                     </p>
                   </div>
+                  )}
                 </form>
               </div>
             )}
@@ -11195,6 +11263,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     onClick={() => {
                       setSelectedTourId(tourDetalle.id);
                       setTourDetalle(null);
+                      setBookingStep(0);
                       setClientSubTab('booking_form');
                     }}
                     className="tbc-btn flex-1 py-3.5 text-xs cursor-pointer"

@@ -15,33 +15,41 @@ async function irAlFormulario(page: import('@playwright/test').Page) {
   await page.locator('[id^="btn-tour-reserve-"]').first().click();
 }
 
-test('rechaza fecha pasada aunque exista comprobante', async ({ page }) => {
+async function avanzarAPago(page: import('@playwright/test').Page, nombre = 'Ana Prueba', telefono = '+507 6688-1234') {
+  await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
+  await page.fill('#client-form-name', nombre);
+  await page.fill('#client-form-phone', telefono);
+  await page.getByRole('button', { name: /Continuar al pago/ }).click();
+}
+
+test('rechaza fecha pasada antes de permitir avanzar', async ({ page }) => {
   await irAlFormulario(page);
-  await page.fill('#client-form-name', 'Ana Prueba');
-  await page.fill('#client-form-phone', '+507 6688-1234');
-  await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
   await page.locator('#client-form-date').fill('2020-01-01');
   await expect(page.locator('#client-form-date')).toHaveJSProperty('validity.valid', false);
-  await page.locator('#btn-client-form-submit').click();
+  await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
 
-  // La validación nativa (min) bloquea el envío antes de llegar al servlet
+  await expect(page.locator('#client-form-name')).toHaveCount(0);
+  await expect(page.getByText('Selecciona una fecha válida')).toBeVisible();
   await expect(page.locator('#success-booking-id')).toHaveCount(0);
 });
 
 test('rechaza comprobante con formato inválido', async ({ page }) => {
   await irAlFormulario(page);
+  await avanzarAPago(page);
   await page.locator('#client-form-receipt').setInputFiles({ name: 'nota.txt', mimeType: 'text/plain', buffer: Buffer.from('no es imagen') });
 
   await expect(page.locator('#custom-toast-container')).toContainText('Formato no válido');
   await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
 });
 
-test('impide reservar cuando no hay cupos suficientes', async ({ page }) => {
+test('impide avanzar cuando no hay cupos suficientes', async ({ page }) => {
   await irAlFormulario(page);
   await page.fill('#client-form-adults', '20');
   await expect(page.locator('#client-form-availability')).toContainText('cupos disponibles');
-  await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.locator('#btn-client-form-submit')).toBeDisabled();
+  await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
+
+  await expect(page.locator('#client-form-name')).toHaveCount(0);
+  await expect(page.getByText('No hay suficientes cupos')).toBeVisible();
 });
 
 test('el catálogo oculta paquetes que no están publicados', async ({ page }) => {
@@ -62,8 +70,7 @@ test('el catálogo oculta paquetes que no están publicados', async ({ page }) =
 
 test('la consulta funciona solo con el código de reserva', async ({ page }) => {
   await irAlFormulario(page);
-  await page.fill('#client-form-name', 'Ana Consulta');
-  await page.fill('#client-form-phone', '+507 6688-4321');
+  await avanzarAPago(page, 'Ana Consulta', '+507 6688-4321');
   await page.locator('#client-form-receipt').setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
   await page.locator('#btn-client-form-submit').click();
   await expect(page.locator('#success-booking-id')).toBeVisible();

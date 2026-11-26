@@ -12,7 +12,7 @@ interface ExtrasSelectorProps {
 }
 
 const TIPO_LABEL: Record<string, string> = {
-  fijo: 'Precio fijo',
+  fijo: 'Pago único',
   por_hora: 'Por hora',
   por_dia: 'Por día',
   por_persona: 'Por persona',
@@ -136,26 +136,39 @@ export default function ExtrasSelector({ extras, selected, onChange, disabled }:
                   className="flex items-center justify-between gap-2 text-[10px] text-slate-700"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => changeQuantity(e.extraId, -1)}
-                      disabled={disabled}
-                      aria-label={`Quitar una unidad de ${e.nombre}`}
-                      className="w-6 h-6 rounded border border-slate-300 flex items-center justify-center text-slate-600 cursor-pointer transition-[transform,background-color] duration-150 hover:bg-white active:scale-90"
-                    >
-                      <Minus size={10} />
-                    </button>
+                    {(() => {
+                      const extraDef = extras.find((x) => x.id === e.extraId);
+                      const esFijo = extraDef?.tipoCobro === 'fijo' || extraDef?.tipoCobro === 'por_dia';
+                      if (esFijo) {
+                        return <span className="text-slate-400 text-[10px] uppercase tracking-wide">Única</span>;
+                      }
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => changeQuantity(e.extraId, -1)}
+                            disabled={disabled}
+                            aria-label={`Quitar una unidad de ${e.nombre}`}
+                            className="w-6 h-6 rounded border border-slate-300 flex items-center justify-center text-slate-600 cursor-pointer transition-[transform,background-color] duration-150 hover:bg-white active:scale-90"
+                          >
+                            <Minus size={10} />
+                          </button>
+                          <span className="text-slate-400 tabular-nums">
+                            {extraDef?.tipoCobro === 'por_hora' ? `${e.cantidad} h` : `x${e.cantidad}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => changeQuantity(e.extraId, 1)}
+                            disabled={disabled}
+                            aria-label={`Agregar una unidad de ${e.nombre}`}
+                            className="w-6 h-6 rounded border border-slate-300 flex items-center justify-center text-slate-600 cursor-pointer transition-[transform,background-color] duration-150 hover:bg-white active:scale-90"
+                          >
+                            <Plus size={10} />
+                          </button>
+                        </>
+                      );
+                    })()}
                     <span className="font-mono font-bold text-xs truncate">{e.nombre}</span>
-                    <span className="text-slate-400 tabular-nums">x{e.cantidad}</span>
-                    <button
-                      type="button"
-                      onClick={() => changeQuantity(e.extraId, 1)}
-                      disabled={disabled}
-                      aria-label={`Agregar una unidad de ${e.nombre}`}
-                      className="w-6 h-6 rounded border border-slate-300 flex items-center justify-center text-slate-600 cursor-pointer transition-[transform,background-color] duration-150 hover:bg-white active:scale-90"
-                    >
-                      <Plus size={10} />
-                    </button>
                   </div>
                   <span className="ml-auto font-mono font-bold text-slate-900 tabular-nums">${e.subtotal.toFixed(2)}</span>
                   <button

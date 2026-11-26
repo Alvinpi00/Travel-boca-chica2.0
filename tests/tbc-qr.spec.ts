@@ -12,9 +12,11 @@ test('Pase de abordaje (QR): aparece en success y track', async ({ page }) => {
   await page.locator('[id^="btn-tour-reserve-"]').first().click();
 
   await page.locator('#client-form-adults').fill('2');
+  await page.getByRole('button', { name: /Continuar a tus datos/ }).click();
   await page.fill('#client-form-name', 'Test User');
   await page.fill('#client-form-phone', '+507 6689-1111');
   await page.fill('#client-form-email', 'test@example.com');
+  await page.getByRole('button', { name: /Continuar al pago/ }).click();
 
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -25,7 +27,6 @@ test('Pase de abordaje (QR): aparece en success y track', async ({ page }) => {
     mimeType: 'image/png',
     buffer: png,
   });
-
   await page.locator('#btn-client-form-submit').click();
   await expect(page.locator('#success-booking-id')).toBeVisible();
 
