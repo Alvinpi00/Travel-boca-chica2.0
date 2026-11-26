@@ -638,6 +638,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   // --- Sistema de Puntos (actual) ---
   const [profile, setProfile] = useState<Profile | null>(null);
   const [equipoPerfiles, setEquipoPerfiles] = useState<Profile[]>([]);
+  const [vencimientosPerfil, setVencimientosPerfil] = useState<Record<string, string>>({});
   const [loyaltyTransactions, setLoyaltyTransactions] = useState<LoyaltyTransaction[]>([]);
   const [islands, setIslands] = useState<Island[]>(INITIAL_ISLANDS);
   const [tourExtras, setTourExtras] = useState<TourExtra[]>(INITIAL_TOUR_EXTRAS);
@@ -4011,6 +4012,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (!isSupabaseConfigured || !supabase) return;
     if (!['administrador', 'operador'].includes(persona)) {
       setEquipoPerfiles([]);
+      setVencimientosPerfil({});
       return;
     }
     let cancelado = false;
@@ -4034,6 +4036,21 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
                           debeCambiarContrasena: (p as any).debe_cambiar_contrasena === true,
         })));
       });
+    supabase
+      .from('loyalty_transactions')
+      .select('user_id, puntos, tipo, fecha_caducidad')
+      .then(({ data, error }) => {
+        if (cancelado || error) return;
+        const mapa: Record<string, string> = {};
+        for (const mv of data || []) {
+          if (mv.tipo !== 'acumulado' || !mv.fecha_caducidad) continue;
+          const actual = mapa[mv.user_id];
+          if (!actual || new Date(mv.fecha_caducidad) < new Date(actual)) {
+            mapa[mv.user_id] = mv.fecha_caducidad;
+          }
+        }
+        setVencimientosPerfil(mapa);
+      });
     return () => { cancelado = true; };
   }, [persona, adminSubTab, operatorSubTab]);
 
@@ -4044,6 +4061,22 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
     );
     return Math.max(0, perfil?.puntosTotales || 0);
+  };
+
+  const vencimientoDeCliente = (c: { email?: string; telefono: string }): string | null => {
+    const tel = String(c.telefono || '').replace(/\D/g, '');
+    const perfil = equipoPerfiles.find(p =>
+      (c.email && p.email?.toLowerCase() === c.email.toLowerCase()) ||
+      (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
+    );
+    return perfil ? (vencimientosPerfil[perfil.id] || null) : null;
+  };
+
+  const formatearVencimientoPanel = (iso: string | null) => {
+    if (!iso) return '—';
+    const fecha = new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+    const dias = Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
+    return `${fecha} (${dias} d)`;
   };
 
 
@@ -7664,6 +7697,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <th className="p-2">Correo</th>
                             <th className="p-2">Fecha Alta</th>
                             <th className="p-2">Puntos</th>
+                            <th className="p-2">Vencimiento</th>
                             <th className="p-2">Notas</th>
                             <th className="p-2 text-right">Acción</th>
                           </tr>
@@ -7676,6 +7710,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               <td className="p-2 text-slate-500">{c.email || '-'}</td>
                               <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
                               <td className="p-2 font-mono font-bold text-emerald-700">{puntosDeCliente(c)}</td>
+                              <td className="p-2 font-mono text-[10px] text-amber-700">{formatearVencimientoPanel(vencimientoDeCliente(c))}</td>
                               <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
                               <td className="p-2 text-right">
                                 <button
@@ -10370,6 +10405,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <th className="p-2">Correo</th>
                             <th className="p-2">Fecha Alta</th>
                             <th className="p-2">Puntos</th>
+                            <th className="p-2">Vencimiento</th>
                             <th className="p-2">Notas</th>
                             <th className="p-2 text-right">Acción</th>
                           </tr>
@@ -10382,6 +10418,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               <td className="p-2 text-slate-500">{c.email || '-'}</td>
                               <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
                               <td className="p-2 font-mono font-bold text-emerald-700">{puntosDeCliente(c)}</td>
+                              <td className="p-2 font-mono text-[10px] text-amber-700">{formatearVencimientoPanel(vencimientoDeCliente(c))}</td>
                               <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
                               <td className="p-2 text-right">
                                 <button

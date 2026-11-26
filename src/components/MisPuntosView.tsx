@@ -77,6 +77,9 @@ export default function MisPuntosView({
     .filter(m => m.tipo === 'acumulado' && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
     .sort((a, b) => new Date(a.fechaCaducidad!).getTime() - new Date(b.fechaCaducidad!).getTime());
   const proximoVencimiento = acumuladosVigentes[0]?.fechaCaducidad;
+  const diasRestantes = proximoVencimiento
+    ? Math.max(0, Math.ceil((new Date(proximoVencimiento).getTime() - Date.now()) / 86_400_000))
+    : null;
 
   const formatearFecha = (iso?: string | null) =>
     iso ? new Date(iso).toLocaleDateString('es-ES', {
@@ -115,7 +118,10 @@ export default function MisPuntosView({
           <span className="font-bold block mb-0.5">Vigencia de tus puntos</span>
           Los puntos acumulados caducan a los <strong>90 días</strong> de acreditados.
           {proximoVencimiento && (
-            <> Próximo vencimiento: <strong>{formatearFecha(proximoVencimiento)}</strong>.</>
+            <>
+              {' '}Tus puntos vencen en <strong>{diasRestantes} {diasRestantes === 1 ? 'día' : 'días'}</strong> (
+              {formatearFecha(proximoVencimiento)}).
+            </>
           )}
         </div>
       </div>
