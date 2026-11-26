@@ -1,8 +1,9 @@
 // Fórmula de Puntos y Fidelización — definitiva
 //
 // Reglas (del informe):
-//   - Acumulación: +1 punto por cada $1.00 pagado (solo cuando la reserva pasa a
-//     estado 'confirmada' tras validar el pago).
+//   - Acumulación: +1 punto por cada $1.00 PAGADO EN DINERO (solo cuando la
+//     reserva pasa a 'confirmada' tras validar el pago). El crédito cubierto con
+//     puntos canjeados NO genera puntos nuevos: solo se premia el dinero real.
 //   - Canje: 15 puntos = $1.00 de crédito USD (retorno exacto del 6.67%).
 //
 // Ejemplo de verificación:
@@ -11,6 +12,8 @@
 
 export const PUNTOS_POR_DOLLAR = 1; // 1 punto por cada $1.00 pagado
 export const CUPOS_POR_CUOTA_15 = 15; // cada 15 puntos equivalen a $1.00 USD
+export const DIAS_CADUCIDAD_PUNTOS = 60; // vigencia de cada acumulación
+export const MILISEGUNDOS_POR_DIA = 24 * 60 * 60 * 1000;
 export const TARJETA_GRATIS_DEL_CLIENTE = 'cupo_gratis_15_puntos';
 
 /** Puntos acumulados a partir de un pago de $ X */
