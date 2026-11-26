@@ -8077,6 +8077,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   : 'bg-amber-50 text-amber-800 border-amber-100'
                               }`}>{b.metodoPago === 'Puntos' ? 'Puntos (sin comprobante)' : b.metodoPago}</span>
                             </div>
+                              {(b.puntosUsados || 0) > 0 && (
+                                <span className="self-start px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                                  {b.puntosUsados} puntos aplicados (${(b.descuentoPuntos || 0).toFixed(2)} de descuento)
+                                </span>
+                              )}
                             <span className="font-bold text-xs text-slate-700">{b.nombreCliente}</span>
                             <span className="text-[10px] text-slate-400">{b.fechaTour} | {b.telefonoCliente}</span>
                           </button>
@@ -8098,12 +8103,23 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
                                     ⏰ Salida: {selectedValidationBooking.horaSalida}
                                   </span>
+                                    {(selectedValidationBooking.puntosUsados || 0) > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        ★ {selectedValidationBooking.puntosUsados} puntos aplicados · ${(selectedValidationBooking.descuentoPuntos || 0).toFixed(2)} de descuento
+                                      </span>
+                                    )}
                                 </div>
                               </div>
                               <span className="text-xs font-bold bg-white px-2.5 py-1 rounded border">Costo Total: <span className="font-mono text-slate-900 font-bold">${selectedValidationBooking.costoTotal.toFixed(2)}</span></span>
                             </div>
 
                              {/* Comprobante de Pago Adjuntado */}
+                             {(selectedValidationBooking.puntosUsados || 0) > 0 && (
+                               <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-800">
+                                 <span className="font-bold">El cliente aplicó {selectedValidationBooking.puntosUsados} puntos</span>
+                                 {" "}(${(selectedValidationBooking.descuentoPuntos || 0).toFixed(2)} de crédito). Los puntos ya fueron descontados al crear la reserva; valide el pago restante y asigne recursos.
+                               </div>
+                             )}
                              <div>
                                <span className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Comprobante de Pago Adjuntado</span>
                                {selectedValidationBooking.comprobanteUrl ? (
@@ -8662,6 +8678,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   : 'bg-amber-50 text-amber-800 border-amber-100'
                               }`}>{b.metodoPago === 'Puntos' ? 'Puntos (sin comprobante)' : b.metodoPago}</span>
                             </div>
+                              {(b.puntosUsados || 0) > 0 && (
+                                <span className="self-start px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                                  {b.puntosUsados} puntos aplicados (${(b.descuentoPuntos || 0).toFixed(2)} de descuento)
+                                </span>
+                              )}
                             <span className="font-bold text-xs text-slate-700">{b.nombreCliente}</span>
                             <span className="text-[10px] text-slate-400">{b.fechaTour} | {b.telefonoCliente}</span>
                           </button>
@@ -8683,12 +8704,23 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
                                     ⏰ Salida: {selectedValidationBooking.horaSalida}
                                   </span>
+                                    {(selectedValidationBooking.puntosUsados || 0) > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        ★ {selectedValidationBooking.puntosUsados} puntos aplicados · ${(selectedValidationBooking.descuentoPuntos || 0).toFixed(2)} de descuento
+                                      </span>
+                                    )}
                                 </div>
                               </div>
                               <span className="text-xs font-bold bg-white px-2.5 py-1 rounded border">Costo Total: <span className="font-mono text-slate-900 font-bold">${selectedValidationBooking.costoTotal.toFixed(2)}</span></span>
                             </div>
 
                              {/* Comprobante de Pago Adjuntado */}
+                             {(selectedValidationBooking.puntosUsados || 0) > 0 && (
+                               <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-800">
+                                 <span className="font-bold">El cliente aplicó {selectedValidationBooking.puntosUsados} puntos</span>
+                                 {" "}(${(selectedValidationBooking.descuentoPuntos || 0).toFixed(2)} de crédito). Los puntos ya fueron descontados al crear la reserva; valide el pago restante y asigne recursos.
+                               </div>
+                             )}
                              <div>
                                <span className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Comprobante de Pago Adjuntado</span>
                                {selectedValidationBooking.comprobanteUrl ? (
