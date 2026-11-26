@@ -3,6 +3,7 @@ import { Download, FileText, Maximize2, Receipt, RefreshCw, TrendingUp, X } from
 import { jsPDF } from 'jspdf';
 import { Booking, Profile, Tour } from '../types';
 import { puntosAaDolares } from '../lib/points';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface MisPuntosViewProps {
   profile: Profile | null;
@@ -65,21 +66,58 @@ export default function MisPuntosView({
 }: MisPuntosViewProps) {
   const [offset, setOffset] = useState(0);
   const [verTodos, setVerTodos] = useState(false);
+  const [historialDirecto, setHistorialDirecto] = useState<any[]>([]);
+
+  const puntos = profile?.puntosTotales || 0;
+  const porcentajeRetorno = 6.67;
+  const historialBase = historialDirecto.length > 0 ? historialDirecto : movimientos;
 
   // Si el saldo llega después de restaurar la sesión, pidamos el historial una sola vez.
   const historialPedido = useRef(false);
   useEffect(() => {
     if (historialPedido.current) return;
-    if ((profile?.puntosTotales || 0) > 0 && movimientos.length === 0) {
+    if ((profile?.puntosTotales || 0) > 0 && historialBase.length === 0) {
       historialPedido.current = true;
       onRefresh();
     }
-  }, [profile?.puntosTotales, movimientos.length, onRefresh]);
+  }, [profile?.puntosTotales, historialBase.length, onRefresh]);
 
-  const puntos = profile?.puntosTotales || 0;
-  const porcentajeRetorno = 6.67;
+  // Consulta directa para que el cliente vea exactamente el mismo historial del panel de administración.
+  useEffect(() => {
+    if (!profile?.id || !isSupabaseConfigured || !supabase) return;
+    let activo = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('loyalty_transactions')
+          .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at, fecha_caducidad')
+          .eq('user_id', profile.id)
+          .order('created_at.desc')
+          .limit(100);
+        if (error) throw error;
+        if (activo) {
+          setHistorialDirecto(
+            (data || []).map((t: any) => ({
+              id: t.id,
+              userId: t.user_id,
+              bookingId: t.booking_id,
+              puntos: t.puntos,
+              tipo: t.tipo,
+              descripcion: t.descripcion || '',
+              createdAt: t.created_at || new Date().toISOString(),
+              fechaCaducidad: t.fecha_caducidad || null,
+            }))
+          );
+        }
+      } catch (err) {
+        console.warn('No se pudo cargar el historial directo de puntos:', err);
+      }
+    })();
+    return () => { activo = false; };
+  }, [profile?.id]);
+
   // Historial desde la primera transferencia/movimiento registrado.
-  const movimientosOrdenados = [...movimientos].sort(
+  const movimientosOrdenados = [...historialBase].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
 
@@ -97,7 +135,7 @@ export default function MisPuntosView({
         }]
       : [];
 
-  const acumuladosVigentes = movimientos
+  const acumuladosVigentes = historialBase
     .filter(m => m.tipo === 'acumulado' && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
     .sort((a, b) => new Date(a.fechaCaducidad!).getTime() - new Date(b.fechaCaducidad!).getTime());
   const proximoVencimiento = acumuladosVigentes[0]?.fechaCaducidad || profile?.puntosCaducidad || null;
