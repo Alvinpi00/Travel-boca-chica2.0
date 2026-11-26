@@ -6,7 +6,7 @@ import { puntosAaDolares } from '../lib/points';
 
 interface MisPuntosViewProps {
   profile: Profile | null;
-  movimientos: { id: string; tipo: 'acumulado' | 'canjeado' | 'reverso' | 'ajuste'; descripcion: string; puntos: number; createdAt: string }[];
+  movimientos: { id: string; tipo: 'acumulado' | 'canjeado' | 'reverso' | 'ajuste'; descripcion: string; puntos: number; createdAt: string; fechaCaducidad?: string | null }[];
   reservas: Booking[];
   tours: Tour[];
   onRefresh: () => void;
@@ -131,7 +131,12 @@ export default function MisPuntosView({
                   <span className={`font-mono text-xs font-bold ${m.tipo === 'acumulado' ? 'text-emerald-600' : 'text-rose-600'}`}>
                     {m.tipo === 'acumulado' ? '+' : ''}{m.puntos}
                   </span>
-                  <span className="text-[10px] text-slate-400">{formatearFecha(m.createdAt)}</span>
+                  <span className="text-[10px] text-slate-400 text-right">
+                    {formatearFecha(m.createdAt)}
+                    {m.tipo === 'acumulado' && m.fechaCaducidad && (
+                      <span className="block text-[9px] text-amber-600">Vence: {formatearFecha(m.fechaCaducidad)}</span>
+                    )}
+                  </span>
                 </div>
               </div>
             ))}

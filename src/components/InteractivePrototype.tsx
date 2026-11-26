@@ -1726,6 +1726,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
     if (!ownerId) return;
 
+    const fechaCaducidad = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
     const movimientos: LoyaltyTransaction[] = [];
     if (puntosCanjeados > 0) {
       movimientos.push({
@@ -1745,8 +1746,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         bookingId: booking.id,
         puntos: puntosGanados,
         tipo: 'acumulado',
-        descripcion: `Puntos por confirmación de la reserva ${booking.id} ($${booking.costoTotal.toFixed(2)})`,
+        descripcion: `Puntos por confirmación de la reserva ${booking.id} ($${booking.costoTotal.toFixed(2)}) · vigentes 90 días`,
         createdAt: new Date().toISOString(),
+        fechaCaducidad,
       });
     }
 
@@ -1774,11 +1776,26 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
             puntos: mv.puntos,
             tipo: mv.tipo,
             descripcion: mv.descripcion,
+            fecha_caducidad: mv.fechaCaducidad || null,
           });
         }
       } catch (err) {
         console.warn('Sin DB para puntos del cliente:', err);
       }
+    }
+  };
+
+  // El saldo vigente se recalcula desde el historial: excluye acumulaciones con más de 90 días.
+  const sincronizarPuntosVigentes = async (userId: string) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      const { data } = await supabase.rpc('puntos_vigentes', { p_user: userId });
+      if (typeof data !== 'number') return;
+      setProfile(prev => prev?.id === userId ? { ...prev, puntosTotales: data } : prev);
+      setEquipoPerfiles(prev => prev.map(p => p.id === userId ? { ...p, puntosTotales: data } : p));
+      await supabase.from('profiles').update({ puntos_totales: data }).eq('id', userId);
+    } catch (err) {
+      console.warn('No se pudo sincronizar los puntos vigentes:', err);
     }
   };
 
@@ -3406,9 +3423,11 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
 
-    // --- PUNTOS: canje + acumulación al confirmar (para el dueño de la reserva) ---
-    const puntosGanadosAlConfirmar = calcularPuntosPorPago(selectedValidationBooking.costoTotal);
+    // --- PUNTOS: canje al confirmar y acumulación SOLO si el pago quedó saldado ---
     const puntosCanjeados = Math.max(0, selectedValidationBooking.puntosUsados || 0);
+    const puntosGanadosAlConfirmar = finalSaldo <= 0
+      ? calcularPuntosPorPago(selectedValidationBooking.costoTotal)
+      : 0;
     void aplicarPuntosReserva(selectedValidationBooking, puntosCanjeados, puntosGanadosAlConfirmar);
 
     // Notificación por WhatsApp al cliente con la factura/resumen de la reserva confirmada
@@ -4997,7 +5016,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             try {
                               const { data: txs } = await supabase
                                 .from('loyalty_transactions')
-                                .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at')
+                                .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at, fecha_caducidad')
                                 .eq('user_id', userId)
                                 .order('created_at.desc')
                                 .limit(100);
@@ -5010,8 +5029,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         tipo: t.tipo,
                         descripcion: t.descripcion || '',
                         createdAt: t.created_at || new Date().toISOString(),
+                        fechaCaducidad: t.fecha_caducidad || null,
                       }))
                     );
+                              void sincronizarPuntosVigentes(userId);
                             } catch (err) {
                               console.warn('Sin historial de puntos en Supabase', err);
                             }
@@ -5162,7 +5183,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     }
                     const { data: txs } = await supabase
                       .from('loyalty_transactions')
-                      .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at')
+                      .select('id, user_id, booking_id, puntos, tipo, descripcion, created_at, fecha_caducidad')
                       .eq('user_id', profile.id)
                       .order('created_at.desc')
                       .limit(100);
@@ -5175,8 +5196,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         tipo: t.tipo,
                         descripcion: t.descripcion || '',
                         createdAt: t.created_at || new Date().toISOString(),
+                        fechaCaducidad: t.fecha_caducidad || null,
                       }))
                     );
+                    void sincronizarPuntosVigentes(profile.id);
                   } catch (err) {
                     console.warn('Error refrescando puntos', err);
                   } finally {

@@ -93,8 +93,29 @@ CREATE TABLE IF NOT EXISTS public.loyalty_transactions (
   tipo TEXT NOT NULL
     CHECK (tipo IN ('acumulado', 'canjeado', 'reverso', 'ajuste')),
   descripcion TEXT NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  fecha_caducidad TIMESTAMPTZ
 );
+
+-- Los puntos acumulados caducan a los 90 días; el saldo vigente se calcula aquí.
+CREATE OR REPLACE FUNCTION public.puntos_vigentes(p_user UUID)
+RETURNS INTEGER
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN tipo = 'acumulado' AND (fecha_caducidad IS NULL OR fecha_caducidad > now()) THEN puntos
+      WHEN tipo IN ('canjeado', 'reverso', 'ajuste') THEN puntos
+      ELSE 0
+    END
+  ), 0)::INTEGER
+  FROM public.loyalty_transactions
+  WHERE user_id = p_user;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.puntos_vigentes(UUID) TO authenticated;
 
 CREATE TABLE IF NOT EXISTS public.islands (
   id TEXT PRIMARY KEY,

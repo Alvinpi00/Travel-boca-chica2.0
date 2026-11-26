@@ -144,6 +144,7 @@ export interface LoyaltyTransaction {
   tipo: 'acumulado' | 'canjeado' | 'reverso' | 'ajuste';
   descripcion: string;
   createdAt: string;
+  fechaCaducidad?: string | null;
 }
 
 export interface Island {
