@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Download, FileText, Receipt, RefreshCw, TrendingUp } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Booking, Profile, Tour } from '../types';
@@ -65,6 +65,12 @@ export default function MisPuntosView({
 }: MisPuntosViewProps) {
   const [offset, setOffset] = useState(0);
   const [verTodos, setVerTodos] = useState(false);
+
+  // Si el saldo vino de la sesión restaurada pero el historial aún no cargó, lo pedimos una vez.
+  useEffect(() => {
+    if ((profile?.puntosTotales || 0) > 0 && movimientos.length === 0) onRefresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const puntos = profile?.puntosTotales || 0;
   const porcentajeRetorno = 6.67;
