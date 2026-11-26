@@ -83,6 +83,20 @@ export default function MisPuntosView({
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
 
+  // Si la consulta al historial falla pero hay saldo, mostramos el registro inicial del saldo.
+  const movimientosVisibles = movimientosOrdenados.length > 0
+    ? movimientosOrdenados
+    : puntos > 0
+      ? [{
+          id: 'saldo-inicial',
+          tipo: 'acumulado' as const,
+          descripcion: `Saldo acumulado (${puntos} puntos)`,
+          puntos,
+          createdAt: profile?.createdAt || new Date().toISOString(),
+          fechaCaducidad: profile?.puntosCaducidad || null,
+        }]
+      : [];
+
   const acumuladosVigentes = movimientos
     .filter(m => m.tipo === 'acumulado' && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
     .sort((a, b) => new Date(a.fechaCaducidad!).getTime() - new Date(b.fechaCaducidad!).getTime());
@@ -140,13 +154,13 @@ export default function MisPuntosView({
           <TrendingUp size={14} className="text-slate-500" />
           <h4 className="font-bold text-slate-800 text-sm">Historial de Movimientos</h4>
         </div>
-        {movimientosOrdenados.length === 0 ? (
+        {movimientosVisibles.length === 0 ? (
           <div className="px-5 py-8 text-center text-xs text-slate-500">
             Sin movimientos de puntos aún. Comienza tu primera reserva y empieza a acumular.
           </div>
         ) : (
           <div className="max-h-[260px] overflow-y-auto">
-            {movimientosOrdenados.slice(offset, offset + 10).map((m) => (
+            {movimientosVisibles.slice(offset, offset + 10).map((m) => (
               <div
                 key={m.id}
                 className={`flex items-center justify-between px-5 py-3 border-b border-slate-50 ${
@@ -170,13 +184,13 @@ export default function MisPuntosView({
                 </div>
               </div>
             ))}
-            {movimientosOrdenados.length > offset + 10 && (
+            {movimientosVisibles.length > offset + 10 && (
               <div className="p-3 text-center text-[10px] text-slate-400">
                 <button
                   onClick={() => setOffset((o) => o + 10)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg font-bold cursor-pointer"
                 >
-                  Ver más ({movimientosOrdenados.length - offset - 10} más)
+                  Ver más ({movimientosVisibles.length - offset - 10} más)
                 </button>
               </div>
             )}
