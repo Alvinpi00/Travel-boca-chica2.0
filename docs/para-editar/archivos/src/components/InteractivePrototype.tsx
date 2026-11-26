@@ -1635,7 +1635,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       setSelectedValidationBooking(updatedBooking);
       setValAbono(0);
     }
-    showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.`, 'success');
+    void devolverPuntosReserva(booking);
+    showToast(`El comprobante de abono por $${rejectedAmount.toFixed(2)} ha sido rechazado.${(booking.puntosUsados || 0) > 0 ? ' Se devolvieron los puntos usados en la reserva.' : ''}`, 'success');
   };
 
   const handleSearchBooking = async (e: React.FormEvent) => {
