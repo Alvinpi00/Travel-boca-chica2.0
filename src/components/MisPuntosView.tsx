@@ -73,6 +73,11 @@ export default function MisPuntosView({
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
 
+  const acumuladosVigentes = movimientos
+    .filter(m => m.tipo === 'acumulado' && m.fechaCaducidad && new Date(m.fechaCaducidad).getTime() > Date.now())
+    .sort((a, b) => new Date(a.fechaCaducidad!).getTime() - new Date(b.fechaCaducidad!).getTime());
+  const proximoVencimiento = acumuladosVigentes[0]?.fechaCaducidad;
+
   const formatearFecha = (iso?: string | null) =>
     iso ? new Date(iso).toLocaleDateString('es-ES', {
       day: 'numeric',
@@ -105,6 +110,13 @@ export default function MisPuntosView({
           <span className="font-bold block mb-0.5">Regla de fidelización</span>
           Gana 1 punto por cada $1.00 pagado en tours (al confirmar el pago). Cada{' '}
           <span className="font-mono">15</span> puntos = <span className="font-mono">$1.00 USD</span> de crédito (~{porcentajeRetorno}% de retorno).
+        </div>
+        <div className="mt-2 p-3 bg-amber-50 border border-amber-100 rounded-lg text-[11px] text-amber-800 leading-relaxed">
+          <span className="font-bold block mb-0.5">Vigencia de tus puntos</span>
+          Los puntos acumulados caducan a los <strong>90 días</strong> de acreditados.
+          {proximoVencimiento && (
+            <> Próximo vencimiento: <strong>{formatearFecha(proximoVencimiento)}</strong>.</>
+          )}
         </div>
       </div>
 

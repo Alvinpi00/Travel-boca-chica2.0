@@ -4035,7 +4035,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         })));
       });
     return () => { cancelado = true; };
-  }, [persona]);
+  }, [persona, adminSubTab, operatorSubTab]);
 
   const puntosDeCliente = (c: { email?: string; telefono: string }): number => {
     const tel = String(c.telefono || '').replace(/\D/g, '');
@@ -7698,6 +7698,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         </tbody>
                       </table>
                     </div>
+                    <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
+                      Los puntos se acreditan al confirmar el pago completo y caducan a los <strong className="text-amber-700">90 días</strong> de acreditados. El saldo mostrado corresponde al perfil vinculado por correo o teléfono.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -10401,6 +10404,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         </tbody>
                       </table>
                     </div>
+                    <p className="mt-3 text-[10px] text-slate-500 leading-relaxed">
+                      Los puntos se acreditan al confirmar el pago completo y caducan a los <strong className="text-amber-700">90 días</strong> de acreditados. El saldo mostrado corresponde al perfil vinculado por correo o teléfono.
+                    </p>
                   </div>
                 </div>
               </div>
