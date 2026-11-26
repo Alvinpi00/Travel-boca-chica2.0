@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Download, FileText, Receipt, RefreshCw, TrendingUp } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Booking, Profile, Tour } from '../types';
@@ -66,11 +66,15 @@ export default function MisPuntosView({
   const [offset, setOffset] = useState(0);
   const [verTodos, setVerTodos] = useState(false);
 
-  // Si el saldo vino de la sesión restaurada pero el historial aún no cargó, lo pedimos una vez.
+  // Si el saldo llega después de restaurar la sesión, pidamos el historial una sola vez.
+  const historialPedido = useRef(false);
   useEffect(() => {
-    if ((profile?.puntosTotales || 0) > 0 && movimientos.length === 0) onRefresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (historialPedido.current) return;
+    if ((profile?.puntosTotales || 0) > 0 && movimientos.length === 0) {
+      historialPedido.current = true;
+      onRefresh();
+    }
+  }, [profile?.puntosTotales, movimientos.length, onRefresh]);
 
   const puntos = profile?.puntosTotales || 0;
   const porcentajeRetorno = 6.67;
@@ -122,12 +126,10 @@ export default function MisPuntosView({
         </div>
         <div className="mt-2 p-3 bg-amber-50 border border-amber-100 rounded-lg text-[11px] text-amber-800 leading-relaxed">
           <span className="font-bold block mb-0.5">Vigencia de tus puntos</span>
-          Los puntos acumulados caducan a los <strong>90 días</strong> de acreditados.
-          {proximoVencimiento && (
-            <>
-              {' '}Tus puntos vencen en <strong>{diasRestantes} {diasRestantes === 1 ? 'día' : 'días'}</strong> (
-              {formatearFecha(proximoVencimiento)}).
-            </>
+          {proximoVencimiento && diasRestantes !== null ? (
+            <>Tus puntos vencen en <strong>{diasRestantes} {diasRestantes === 1 ? 'día' : 'días'}</strong> ({formatearFecha(proximoVencimiento)}).</>
+          ) : (
+            <>Cada acumulación caduca a los <strong>90 días</strong> de acreditada.</>
           )}
         </div>
       </div>
