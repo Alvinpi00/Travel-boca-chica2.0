@@ -2,15 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { Download, QrCode } from 'lucide-react';
 import QRCode from 'qrcode';
 
-export function buildQrText(bookingId: string): string {
-  return `Travel Boca Chica — Reserva ${bookingId}\nPase de abordaje: ${bookingId}\nPresente este código al operador en el muelle.`;
+export function buildQrText(bookingId: string, detalle?: string): string {
+  const base = `Travel Boca Chica — Reserva ${bookingId}\nPase de abordaje: ${bookingId}`;
+  return detalle
+    ? `${base}\n${detalle}\nPresente este código al operador en el muelle.`
+    : `${base}\nPresente este código al operador en el muelle.`;
 }
 
 interface QrReservationProps {
   bookingId: string;
+  detalle?: string;
 }
 
-export function QrReservation({ bookingId }: QrReservationProps) {
+export function QrReservation({ bookingId, detalle }: QrReservationProps) {
   const [dataUrl, setDataUrl] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -22,7 +26,7 @@ export function QrReservation({ bookingId }: QrReservationProps) {
     }
     let cancelled = false;
     setLoading(true);
-    QRCode.toDataURL(buildQrText(bookingId), {
+    QRCode.toDataURL(buildQrText(bookingId, detalle), {
       errorCorrectionLevel: 'M',
       margin: 2,
       width: 170,
@@ -40,7 +44,7 @@ export function QrReservation({ bookingId }: QrReservationProps) {
     return () => {
       cancelled = true;
     };
-  }, [bookingId]);
+  }, [bookingId, detalle]);
 
   return (
     <div className="flex flex-col items-center gap-3">

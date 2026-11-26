@@ -632,6 +632,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [bookingReceiptName, setBookingReceiptName] = useState('');
   const [bookingReceiptType, setBookingReceiptType] = useState('');
   const [bookingReceiptUploading, setBookingReceiptUploading] = useState(false);
+  const [borradorCodigo, setBorradorCodigo] = useState('');
 
   // --- Sistema de Puntos (actual) ---
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -754,7 +755,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       if (isSupabaseConfigured && supabase && localStorage.getItem('tbc_storage_missing') !== '1') {
         try {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-          const path = `${Date.now()}-${safeName}`;
+          const codigo = borradorCodigo || generarCodigoReserva();
+          if (!borradorCodigo) setBorradorCodigo(codigo);
+          const path = `pagos/${codigo}/${Date.now()}-${safeName}`;
           const { error } = await supabase.storage
             .from('comprobantes')
             .upload(path, file, { upsert: true, contentType: file.type || undefined });
@@ -853,7 +856,19 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       return;
     }
 
-    const uniqueId = generarCodigoReserva();
+    const uniqueId = borradorCodigo || generarCodigoReserva();
+    const pagoInicial: Pago = {
+      id: `pago-${Date.now()}`,
+      fecha: new Date().toISOString(),
+      monto: costCalculations.abonoMinimo,
+      metodo: clientPaymentMethod,
+      comprobanteUrl: bookingReceiptUrl,
+      comprobanteName: bookingReceiptName,
+      comprobanteType: bookingReceiptType,
+      estado: 'pendiente',
+      comentarios: 'Comprobante enviado por el cliente al reservar.'
+    };
+    const pagosIniciales = [pagoInicial];
     const puntosUsadosAplicados =
       canjearPuntosActivo && costCalculations.descuentoPuntos > 0
         ? Math.round(costCalculations.descuentoPuntos * 15) // 15 puntos = $1.00 USD de crédito
@@ -880,7 +895,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       comprobanteType: bookingReceiptType,
       notasEspeciales: clientNotes || undefined,
       fechaCreacion: new Date().toISOString(),
-      pagos: [],
+      pagos: pagosIniciales,
       puntosUsados: puntosUsadosAplicados,
       descuentoPuntos: costCalculations.descuentoPuntos,
       historialCambios: [
@@ -937,6 +952,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           comprobante_url: bookingReceiptUrl,
           comprobante_nombre: bookingReceiptName,
           comprobante_tipo: bookingReceiptType,
+          pagos: JSON.stringify(pagosIniciales),
           lancha_id: null,
           guia_id: null,
           mensaje_rechazo: null
@@ -1624,13 +1640,22 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
             abono: Number(r.abono ?? 0),
             saldoPendiente: Number(r.saldoPendiente ?? 0),
             metodoPago: r.metodoPago || 'Yappy',
+            comprobanteUrl: r.comprobanteUrl || undefined,
             comprobanteName: r.comprobanteNombre || undefined,
+            comprobanteType: r.comprobanteTipo || undefined,
+            pagos: (() => {
+              const raw = r.pagos;
+              if (Array.isArray(raw)) return raw as Pago[];
+              if (typeof raw === 'string') {
+                try { return JSON.parse(raw) as Pago[]; } catch { return []; }
+              }
+              return [];
+            })(),
             mensajeConfirmacion: r.mensajeConfirmacion || undefined,
             mensajeRechazo: r.mensajeRechazo || undefined,
             lanchaId: r.lanchaId || undefined,
             guiaId: r.guiaId || undefined,
             fechaCreacion: new Date().toISOString(),
-            pagos: [],
           } as Booking);
           return;
         }
@@ -5512,6 +5537,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedTourId(tour.id);
+                            setBorradorCodigo(generarCodigoReserva());
                             setBookingStep(0);
                             setClientSubTab('booking_form');
                           }}
@@ -6280,7 +6306,10 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       <span className="text-[10px] font-bold text-slate-500">
                         Pase de Abordaje — {trackedBooking.id}
                       </span>
-                      <QrReservation bookingId={trackedBooking.id} />
+                      <QrReservation
+                        bookingId={trackedBooking.id}
+                        detalle={`${tours.find(t => t.id === trackedBooking.tourId)?.nombre || 'Tour'} | ${trackedBooking.fechaTour} ${trackedBooking.horaSalida} | ${trackedBooking.cantidadAdultos} adultos`}
+                      />
                       <button
                         onClick={() =>
                           window.open(
@@ -6339,19 +6368,17 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
 
                     {(() => {
-                      const displayPagos: Pago[] = [...(trackedBooking.pagos || [])].map(p => ({
-                        ...p,
-                        comprobanteUrl: undefined,
-                        comprobanteName: undefined,
-                        comprobanteType: undefined
-                      }));
+                      const displayPagos: Pago[] = [...(trackedBooking.pagos || [])].map(p => ({ ...p }));
                       if (displayPagos.length === 0 && trackedBooking.comprobanteUrl) {
                         displayPagos.push({
                           id: 'legacy-pago-1',
                           fecha: trackedBooking.fechaCreacion,
                           monto: trackedBooking.abono || (trackedBooking.costoTotal * 0.5),
                           metodo: trackedBooking.metodoPago || 'Yappy',
-                          estado: trackedBooking.estado === 'pendiente_validacion' ? 'pendiente' : 'aprobado'
+                          estado: trackedBooking.estado === 'pendiente_validacion' ? 'pendiente' : 'aprobado',
+                          comprobanteUrl: trackedBooking.comprobanteUrl,
+                          comprobanteName: trackedBooking.comprobanteName,
+                          comprobanteType: trackedBooking.comprobanteType
                         });
                       }
 
@@ -6366,6 +6393,12 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                               <p className="leading-relaxed font-normal">
                                 Su pago ha sido verificado. Presente este código <strong className="font-mono">{trackedBooking.id}</strong> en el muelle de Boca Chica.
                               </p>
+                              {trackedBooking.mensajeConfirmacion && (
+                                <div className="mt-1 p-2.5 bg-white/80 border border-emerald-200 rounded-lg">
+                                  <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 block mb-0.5">Mensaje de la operación</span>
+                                  <p className="text-[11px] text-slate-800 italic leading-relaxed">“{trackedBooking.mensajeConfirmacion}”</p>
+                                </div>
+                              )}
                               <div className="mt-2 pt-2 border-t border-emerald-100 grid grid-cols-2 gap-1 text-[11px] font-semibold text-emerald-800">
                                 <div>⛵ Lancha: <span className="font-bold text-slate-800">{boats.find(b => b.id === trackedBooking.lanchaId)?.nombre || 'Asignada'}</span></div>
                                 <div>👤 Guía / Capitán: <span className="font-bold text-slate-800">{guides.find(g => g.id === trackedBooking.guiaId)?.nombre || 'Asignado'}</span></div>
@@ -6377,9 +6410,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex flex-col gap-2">
                               <span className="font-bold block">Reserva Pendiente de Pago:</span>
                               <p className="leading-relaxed">Paga el abono mínimo del 50% por Yappy, ACH o PayPal y sube tu comprobante para que el administrador valide tu cupo.</p>
-                              {trackedBooking.mensajeRechazo && (
-                                <p className="leading-relaxed text-rose-700 font-semibold">Motivo del rechazo: "{trackedBooking.mensajeRechazo}"</p>
-                              )}
                               <label className="relative inline-flex items-center gap-2 w-fit px-3 py-2 rounded-lg border border-amber-300 bg-white cursor-pointer font-bold hover:border-sky-400 transition-all">
                                 <Upload size={14} />
                                 Volver a subir comprobante
@@ -6401,6 +6431,14 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                 <span className="font-bold block">Comprobante en Validación</span>
                                 <span className="font-normal block mt-0.5">El administrador está verificando sus transferencias. Esto suele tomar menos de 1 hora.</span>
                               </div>
+                            </div>
+                          )}
+
+                          {trackedBooking.mensajeRechazo && (
+                            <div className="p-3 bg-rose-50 text-rose-900 border border-rose-200 rounded-lg text-xs flex flex-col gap-1">
+                              <span className="font-bold">Su comprobante fue rechazado</span>
+                              <p className="leading-relaxed">Motivo: “{trackedBooking.mensajeRechazo}”</p>
+                              <p className="text-[10px] text-rose-700">Puede volver a subirlo en el apartado “Pendiente de Pago”.</p>
                             </div>
                           )}
 
@@ -6443,7 +6481,16 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                         {pago.estado === 'aprobado' ? 'Aprobado' :
                                          pago.estado === 'rechazado' ? 'Rechazado' : 'Pendiente'}
                                       </span>
-                                      {/* Document view removed for customers as requested */}
+                                      {pago.comprobanteUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void abrirComprobante(pago.comprobanteUrl, pago.comprobanteName)}
+                                          className="text-[10px] font-bold text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
+                                          title={pago.comprobanteName || 'Ver comprobante'}
+                                        >
+                                          Ver comprobante
+                                        </button>
+                                      )}
                                     </div>
                                   </div>
                                 ))}
@@ -11281,6 +11328,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     onClick={() => {
                       setSelectedTourId(tourDetalle.id);
                       setTourDetalle(null);
+                      setBorradorCodigo(generarCodigoReserva());
                       setBookingStep(0);
                       setClientSubTab('booking_form');
                     }}

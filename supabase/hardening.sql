@@ -94,7 +94,10 @@ BEGIN
     'abono', b.abono,
     'saldoPendiente', b.saldo_pendiente,
     'metodoPago', b.metodo_pago,
+    'comprobanteUrl', b.comprobante_url,
     'comprobanteNombre', b.comprobante_nombre,
+    'comprobanteTipo', b.comprobante_tipo,
+    'pagos', b.pagos,
     'mensajeConfirmacion', b.mensaje_confirmacion,
     'mensajeRechazo', b.mensaje_rechazo,
     'lanchaId', b.lancha_id,
@@ -199,6 +202,30 @@ CREATE POLICY comprobantes_staff_read ON storage.objects
       WHERE p.id = auth.uid() AND p.activo = true
         AND p.rol IN ('administrador', 'operador', 'aliado')
     )
+  );
+
+-- El cliente puede ver solo el comprobante cuya ruta contenga su código de reserva.
+-- La ruta se guarda como: pagos/<codigo>/<archivo>.
+CREATE OR REPLACE FUNCTION public.puede_ver_comprobante(p_object_name TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.bookings b
+    WHERE b.id = (storage.foldername(p_object_name))[2]
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.puede_ver_comprobante(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.puede_ver_comprobante(TEXT) TO anon, authenticated;
+
+DROP POLICY IF EXISTS comprobantes_client_read ON storage.objects;
+CREATE POLICY comprobantes_client_read ON storage.objects
+  FOR SELECT TO anon USING (
+    bucket_id = 'comprobantes'
+    AND public.puede_ver_comprobante(name)
   );
 
 -- Verificación rápida después de ejecutar:
