@@ -26,8 +26,8 @@ export default function RegistroView({ onRegistroExitoso, onToast }: RegistroVie
     if (telefono.trim() && !/^[+\d]{8,15}$/.test(telefono.trim())) {
       return 'Por favor, ingresa un teléfono válido (ej. +507 6689-1234).';
     }
-    if (password.length < 6 || password.length > 8) {
-      return 'La contraseña debe tener entre 6 y 8 caracteres.';
+    if (password.length < 6 || password.length > 72) {
+      return 'La contraseña debe tener entre 6 y 72 caracteres.';
     }
     if (password !== passwordConfirm) return 'Las contraseñas no coinciden.';
     return '';
@@ -66,9 +66,14 @@ export default function RegistroView({ onRegistroExitoso, onToast }: RegistroVie
         await supabase.from('profiles').update({ nombre: nombre.trim(), telefono: telefono.trim() || null })
           .eq('id', data.user.id)
           .eq('email', email.trim());
+        // Vincular también al directorio de clientes del back office
+        await supabase.from('clients').insert({
+          nombre: nombre.trim(),
+          telefono: telefono.trim() || null,
+          email: email.trim(),
+        });
       }
-      onToast('Cuenta creada. Revisa tu correo para verificar la dirección y confirma tu cuenta para usarla.', 'success');
-      onRegistroExitoso();
+      onToast('Cuenta creada. Revisa tu correo y confirma la dirección antes de iniciar sesión.', 'success');
     } catch (err: any) {
       setError(err?.message || 'No se pudo crear la cuenta.');
     } finally {
@@ -110,9 +115,29 @@ export default function RegistroView({ onRegistroExitoso, onToast }: RegistroVie
       </div>
 
       {emailEnviado && (
-        <div className="p-3 bg-emerald-50 text-emerald-800 border border-emerald-100 rounded-lg text-xs mb-5 flex items-start gap-2">
-          <CheckCircle2 size={14} className="shrink-0 mt-0.5" />
-          <span className="font-semibold">Cuenta creada con éxito. Revisa tu correo para confirmar.</span>
+        <div className="p-4 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-xl text-xs mb-5 flex flex-col gap-2">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+            <span className="font-bold">¡Cuenta creada! Revisa tu correo.</span>
+          </div>
+          <p className="leading-relaxed">
+            Enviamos un enlace de confirmación a <strong className="font-mono">{email}</strong>.
+            Ábrelo para activar tu cuenta; después podrás iniciar sesión y acumular puntos.
+          </p>
+          <button
+            type="button"
+            onClick={() => { void reenviarConfirmacion(); }}
+            className="self-start text-[10px] font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 cursor-pointer"
+          >
+            Reenviar correo de confirmación
+          </button>
+          <button
+            type="button"
+            onClick={onRegistroExitoso}
+            className="self-start text-[10px] font-bold text-slate-600 hover:text-sky-700 cursor-pointer"
+          >
+            Volver al inicio →
+          </button>
         </div>
       )}
 

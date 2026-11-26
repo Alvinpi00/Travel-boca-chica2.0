@@ -732,9 +732,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       selectedTime,
       selectedTour.capacidadMax || 30,
       Number(numAdults) || 0,
-      Number(numKids) || 0
+      Number(numKids) || 0,
+      boats
     ),
-    [bookings, selectedTourId, selectedDate, selectedTime, numAdults, numKids, selectedTour.capacidadMax]
+    [bookings, selectedTourId, selectedDate, selectedTime, numAdults, numKids, selectedTour.capacidadMax, boats]
   );
 
   const todayString = todayISO();
@@ -1707,6 +1708,80 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     );
   };
 
+  // Aplica canje/acumulación de puntos al PERFIL DUEÑO de la reserva (no al staff que valida).
+  const aplicarPuntosReserva = async (booking: Booking, puntosCanjeados: number, puntosGanados: number) => {
+    if (puntosCanjeados <= 0 && puntosGanados <= 0) return;
+
+    let ownerId = booking.userId || '';
+    if (!ownerId && isSupabaseConfigured && supabase) {
+      try {
+        let q = supabase.from('profiles').select('id, puntos_totales, nombre, email, telefono');
+        if (booking.emailCliente) q = q.eq('email', booking.emailCliente);
+        else if (booking.telefonoCliente) q = q.eq('telefono', booking.telefonoCliente);
+        const { data } = await q.maybeSingle();
+        if (data?.id) ownerId = data.id;
+      } catch (err) {
+        console.warn('No se pudo resolver el dueño de la reserva para puntos:', err);
+      }
+    }
+    if (!ownerId) return;
+
+    const movimientos: LoyaltyTransaction[] = [];
+    if (puntosCanjeados > 0) {
+      movimientos.push({
+        id: 'tx-' + Math.floor(10000 + Math.random() * 90000),
+        userId: ownerId,
+        bookingId: booking.id,
+        puntos: -puntosCanjeados,
+        tipo: 'canjeado',
+        descripcion: `Canje de ${puntosCanjeados} puntos en la reserva ${booking.id} ($${puntosAaDolares(puntosCanjeados).toFixed(2)} de crédito)`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (puntosGanados > 0) {
+      movimientos.push({
+        id: 'tx-' + Math.floor(10000 + Math.random() * 90000),
+        userId: ownerId,
+        bookingId: booking.id,
+        puntos: puntosGanados,
+        tipo: 'acumulado',
+        descripcion: `Puntos por confirmación de la reserva ${booking.id} ($${booking.costoTotal.toFixed(2)})`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    const delta = puntosGanados - puntosCanjeados;
+    if (profile?.id === ownerId) {
+      setProfile(prev => prev ? { ...prev, puntosTotales: Math.max(0, (prev.puntosTotales || 0) + delta) } : prev);
+    }
+    setEquipoPerfiles(prev => prev.map(p => p.id === ownerId ? { ...p, puntosTotales: Math.max(0, (p.puntosTotales || 0) + delta) } : p));
+    setLoyaltyTransactions(prev => [...movimientos, ...prev]);
+    if (puntosGanados > 0) {
+      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, puntosGanados } : b));
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: perfil } = await supabase.from('profiles').select('puntos_totales').eq('id', ownerId).maybeSingle();
+        await supabase.from('profiles').update({ puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta) }).eq('id', ownerId);
+        if (puntosGanados > 0) {
+          await supabase.from('bookings').update({ puntos_ganados: puntosGanados }).eq('id', booking.id);
+        }
+        for (const mv of movimientos) {
+          await supabase.from('loyalty_transactions').insert({
+            user_id: mv.userId,
+            booking_id: mv.bookingId,
+            puntos: mv.puntos,
+            tipo: mv.tipo,
+            descripcion: mv.descripcion,
+          });
+        }
+      } catch (err) {
+        console.warn('Sin DB para puntos del cliente:', err);
+      }
+    }
+  };
+
   const handleCancelBooking = (bookingId: string) => {
     showConfirm(
       'Confirmar Cancelación',
@@ -1862,6 +1937,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           }
           return b;
         }));
+
+        if (!(booking.puntosGanados || 0)) {
+          void aplicarPuntosReserva(booking, 0, calcularPuntosPorPago(booking.costoTotal));
+        }
 
         showToast(`¡Pago completo registrado con éxito para la reserva ${bookingId}!`, 'success');
         if (trackedBooking?.id === bookingId) {
@@ -3327,88 +3406,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
 
-    // --- PUNTOS: canje + acumulación al confirmar ---
+    // --- PUNTOS: canje + acumulación al confirmar (para el dueño de la reserva) ---
     const puntosGanadosAlConfirmar = calcularPuntosPorPago(selectedValidationBooking.costoTotal);
     const puntosCanjeados = Math.max(0, selectedValidationBooking.puntosUsados || 0);
-    const nuevoSaldoPuntos = Math.max(0, (profile?.puntosTotales || 0) - puntosCanjeados + puntosGanadosAlConfirmar);
-    setBookings(prev => prev.map(b => {
-      if (b.id === selectedValidationBooking.id) {
-        return {
-          ...b,
-          estado: 'confirmada',
-          puntosGanados: puntosGanadosAlConfirmar || b.puntosGanados,
-          abono: finalAbono,
-          saldoPendiente: finalSaldo,
-          lanchaId: valBoatId,
-          guiaId: valGuideId,
-          pagos: list,
-          mensajeConfirmacion: valMessage || undefined,
-          historialCambios: [
-            ...(b.historialCambios || []),
-            { 
-              fecha: timestamp, 
-              usuario: persona === 'administrador' ? 'Administrador (Gerente)' : 'Carlos Méndez (Operador)', 
-              accion: `Reserva VALIDADA y CONFIRMADA. Se registró abono total de $${finalAbono.toFixed(2)} (Saldo pendiente: $${finalSaldo.toFixed(2)}). Asignada lancha "${boats.find(bt => bt.id === valBoatId)?.nombre}" y guía "${guides.find(g => g.id === valGuideId)?.nombre}".${valMessage ? ` Mensaje de validación: "${valMessage}"` : ''}` 
-            }
-          ]
-        };
-      }
-      return b;
-    }));
-
-    // --- Movimientos de puntos y saldo del perfil ---
-    const nuevosMovimientos: LoyaltyTransaction[] = [];
-    if (puntosCanjeados > 0) {
-      nuevosMovimientos.push({
-        id: 'tx-' + Math.floor(10000 + Math.random() * 90000),
-        userId: profile?.id || '',
-        bookingId: selectedValidationBooking.id,
-        puntos: -puntosCanjeados,
-        tipo: 'canjeado',
-        descripcion: `Canje de ${puntosCanjeados} puntos en la reserva ${selectedValidationBooking.id} ($${puntosAaDolares(puntosCanjeados).toFixed(2)} de crédito)`,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    if (puntosGanadosAlConfirmar > 0) {
-      nuevosMovimientos.push({
-        id: 'tx-' + Math.floor(10000 + Math.random() * 90000),
-        userId: profile?.id || '',
-        bookingId: selectedValidationBooking.id,
-        puntos: puntosGanadosAlConfirmar,
-        tipo: 'acumulado',
-        descripcion: `Puntos por confirmación de la reserva ${selectedValidationBooking.id} ($${selectedValidationBooking.costoTotal.toFixed(2)})`,
-        createdAt: new Date().toISOString(),
-      });
-    }
-
-    if (nuevosMovimientos.length > 0) {
-      if (profile?.id) {
-        setProfile(prev => prev ? { ...prev, puntosTotales: nuevoSaldoPuntos } : prev);
-      }
-      setLoyaltyTransactions(prev => [...nuevosMovimientos, ...prev]);
-      if (isSupabaseConfigured && supabase && profile?.id) {
-        try {
-          if (puntosCanjeados > 0 || puntosGanadosAlConfirmar > 0) {
-            const { error: perfilErr } = await supabase
-              .from('profiles')
-              .update({ puntos_totales: nuevoSaldoPuntos })
-              .eq('id', profile.id);
-            if (perfilErr) throw perfilErr;
-          }
-          for (const mv of nuevosMovimientos) {
-            await supabase.from('loyalty_transactions').insert({
-              user_id: mv.userId,
-              booking_id: mv.bookingId,
-              puntos: mv.puntos,
-              tipo: mv.tipo,
-              descripcion: mv.descripcion,
-            });
-          }
-        } catch (err) {
-          console.warn('Sin DB para puntos', err);
-        }
-      }
-    }
+    void aplicarPuntosReserva(selectedValidationBooking, puntosCanjeados, puntosGanadosAlConfirmar);
 
     // Notificación por WhatsApp al cliente con la factura/resumen de la reserva confirmada
     try {
@@ -5538,6 +5539,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             e.stopPropagation();
                             setSelectedTourId(tour.id);
                             setBorradorCodigo(generarCodigoReserva());
+                            if (profile) {
+                              setClientName(profile.nombre || '');
+                              setClientEmail(profile.email || '');
+                              setClientPhone(profile.telefono || '');
+                            }
                             setBookingStep(0);
                             setClientSubTab('booking_form');
                           }}
@@ -5639,7 +5645,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         {availability.suficiente ? <CheckCircle2 size={15} className="shrink-0" /> : <AlertCircle size={15} className="shrink-0" />}
                         <span>
                           <strong>{availability.disponibles} cupos disponibles</strong> de {availability.capacidad} para el {selectedDate} a las {selectedTime}
-                          {!availability.suficiente && ' — reduce los pasajeros o elige otra salida'}
+                          {availability.sinLanchas
+                            ? ' — No hay lanchas disponibles para esa salida'
+                            : !availability.suficiente && ' — reduce los pasajeros o elige otra salida'}
                         </span>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-white/70 overflow-hidden">
@@ -6014,7 +6022,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           className="text-sky-600"
                         />
                         <span className="text-xs font-bold text-slate-900">
-                          Aplicar mi saldo de puntos (canje de 15 puntos = $1.00 de crédito)
+                          Aplicar mis puntos ({Math.max(0, profile?.puntosTotales || 0)} disponibles · 15 puntos = $1.00)
                         </span>
                       </label>
                       {canjearPuntosActivo && profile && (profile.puntosTotales || 0) > 0 && (
@@ -11329,6 +11337,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       setSelectedTourId(tourDetalle.id);
                       setTourDetalle(null);
                       setBorradorCodigo(generarCodigoReserva());
+                      if (profile) {
+                        setClientName(profile.nombre || '');
+                        setClientEmail(profile.email || '');
+                        setClientPhone(profile.telefono || '');
+                      }
                       setBookingStep(0);
                       setClientSubTab('booking_form');
                     }}
