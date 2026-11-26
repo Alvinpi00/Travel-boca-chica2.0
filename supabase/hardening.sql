@@ -215,6 +215,10 @@ CREATE TRIGGER bookings_validate_amounts
 -- ---------------------------------------------------------------------------
 UPDATE storage.buckets SET public = false WHERE id = 'comprobantes';
 
+DROP POLICY IF EXISTS comprobantes_auth_upload ON storage.objects;
+CREATE POLICY comprobantes_auth_upload ON storage.objects
+  FOR INSERT TO authenticated WITH CHECK (bucket_id = 'comprobantes');
+
 DROP POLICY IF EXISTS comprobantes_public_read ON storage.objects;
 DROP POLICY IF EXISTS comprobantes_staff_read ON storage.objects;
 CREATE POLICY comprobantes_staff_read ON storage.objects

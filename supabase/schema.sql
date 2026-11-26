@@ -356,7 +356,7 @@ ON CONFLICT (codigo_ref) DO NOTHING;
 ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_metodo_pago_check;
 ALTER TABLE public.bookings
   ADD CONSTRAINT bookings_metodo_pago_check CHECK (
-    metodo_pago IN ('ACH', 'Yappy', 'PayPal', 'Efectivo')
+    metodo_pago IN ('ACH', 'Yappy', 'PayPal', 'Efectivo', 'Puntos')
   );
 
 -- Permitir que el visitante cree su reserva y su ficha de cliente con la anon key
