@@ -2867,7 +2867,8 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     doc.setFont('Helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Fecha Emision: ${booking.fechaCreacion.split('T')[0]}`, 196, 30, { align: 'right' });
+    doc.text(`Codigo de reserva: ${booking.id}`, 196, 30, { align: 'right' });
+    doc.text(`Fecha Emision: ${booking.fechaCreacion.split('T')[0]}`, 196, 35, { align: 'right' });
 
     // Draw separator line
     doc.setDrawColor(226, 232, 240); // slate-200
