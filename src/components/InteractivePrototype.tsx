@@ -725,6 +725,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     };
   }, [numAdults, numKids, selectedTour, extrasCostos, canjearPuntosActivo, profile]);
 
+  const reservaCubiertaPorPuntos =
+    canjearPuntosActivo && costCalculations.descuentoPuntos > 0 && costCalculations.total <= 0;
+
   const todayString = todayISO();
 
   const handleBookingReceiptSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -825,7 +828,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       return;
     }
 
-    if (!bookingReceiptUrl) {
+    if (!reservaCubiertaPorPuntos && !bookingReceiptUrl) {
       showToast('Debes subir el comprobante de pago (Yappy, ACH o PayPal) para poder reservar.', 'error');
       return;
     }
@@ -836,22 +839,31 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
 
     const uniqueId = borradorCodigo || generarCodigoReserva();
-    const pagoInicial: Pago = {
-      id: `pago-${Date.now()}`,
-      fecha: new Date().toISOString(),
-      monto: costCalculations.abonoMinimo,
-      metodo: clientPaymentMethod,
-      comprobanteUrl: bookingReceiptUrl,
-      comprobanteName: bookingReceiptName,
-      comprobanteType: bookingReceiptType,
-      estado: 'pendiente',
-      comentarios: 'Comprobante enviado por el cliente al reservar.'
-    };
-    const pagosIniciales = [pagoInicial];
     const puntosUsadosAplicados =
       canjearPuntosActivo && costCalculations.descuentoPuntos > 0
-        ? Math.round(costCalculations.descuentoPuntos * 15) // 15 puntos = $1.00 USD de crédito
+        ? Math.round(costCalculations.descuentoPuntos * 15)
         : 0;
+    const pagoInicial: Pago = reservaCubiertaPorPuntos
+      ? {
+          id: `pago-${Date.now()}`,
+          fecha: new Date().toISOString(),
+          monto: 0,
+          metodo: 'Puntos',
+          estado: 'aprobado',
+          comentarios: `Reserva cubierta al 100% por ${puntosUsadosAplicados} puntos de fidelización.`
+        }
+      : {
+          id: `pago-${Date.now()}`,
+          fecha: new Date().toISOString(),
+          monto: costCalculations.abonoMinimo,
+          metodo: clientPaymentMethod,
+          comprobanteUrl: bookingReceiptUrl,
+          comprobanteName: bookingReceiptName,
+          comprobanteType: bookingReceiptType,
+          estado: 'pendiente',
+          comentarios: 'Comprobante enviado por el cliente al reservar.'
+        };
+    const pagosIniciales = [pagoInicial];
     const newBooking: Booking = {
       id: uniqueId,
       userId: profile?.id,
@@ -866,19 +878,21 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       cantidadNinos: Number(numKids) || 0,
       costoTotal: costCalculations.total,
       abono: 0,
-      saldoPendiente: costCalculations.total,
-      estado: 'pendiente_validacion',
-      metodoPago: clientPaymentMethod,
-      comprobanteUrl: bookingReceiptUrl,
-      comprobanteName: bookingReceiptName,
-      comprobanteType: bookingReceiptType,
+      saldoPendiente: reservaCubiertaPorPuntos ? 0 : costCalculations.total,
+      estado: reservaCubiertaPorPuntos ? 'confirmada' : 'pendiente_validacion',
+      metodoPago: reservaCubiertaPorPuntos ? 'Puntos' : clientPaymentMethod,
+      comprobanteUrl: reservaCubiertaPorPuntos ? undefined : bookingReceiptUrl,
+      comprobanteName: reservaCubiertaPorPuntos ? undefined : bookingReceiptName,
+      comprobanteType: reservaCubiertaPorPuntos ? undefined : bookingReceiptType,
       notasEspeciales: clientNotes || undefined,
       fechaCreacion: new Date().toISOString(),
       pagos: pagosIniciales,
       puntosUsados: puntosUsadosAplicados,
       descuentoPuntos: costCalculations.descuentoPuntos,
       historialCambios: [
-        { fecha: new Date().toISOString(), usuario: 'Cliente Invitado (Web)', action: `Reserva creada con comprobante de pago (${bookingReceiptName}). Estado: Pendiente de Validación.` }
+        { fecha: new Date().toISOString(), usuario: 'Cliente Invitado (Web)', action: reservaCubiertaPorPuntos
+          ? `Reserva creada y confirmada usando ${puntosUsadosAplicados} puntos de fidelización. No requirió pago ni comprobante.`
+          : `Reserva creada con comprobante de pago (${bookingReceiptName}). Estado: Pendiente de Validación.` }
       ]
     };
 
@@ -923,14 +937,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           cantidad_ninos: Number(numKids),
           costo_total: costCalculations.total,
           abono: 0,
-          saldo_pendiente: costCalculations.total,
-          estado: 'pendiente_validacion',
-          metodo_pago: clientPaymentMethod,
+          saldo_pendiente: reservaCubiertaPorPuntos ? 0 : costCalculations.total,
+          estado: reservaCubiertaPorPuntos ? 'confirmada' : 'pendiente_validacion',
+          metodo_pago: reservaCubiertaPorPuntos ? 'Puntos' : clientPaymentMethod,
           descuento_puntos: costCalculations.descuentoPuntos || 0,
           puntos_usados: puntosUsadosAplicados,
-          comprobante_url: bookingReceiptUrl,
-          comprobante_nombre: bookingReceiptName,
-          comprobante_tipo: bookingReceiptType,
+          comprobante_url: reservaCubiertaPorPuntos ? null : bookingReceiptUrl,
+          comprobante_nombre: reservaCubiertaPorPuntos ? null : bookingReceiptName,
+          comprobante_tipo: reservaCubiertaPorPuntos ? null : bookingReceiptType,
           pagos: JSON.stringify(pagosIniciales),
           lancha_id: null,
           guia_id: null,
@@ -980,6 +994,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
     setJustCreatedBooking(newBooking);
     setClientSubTab('success');
+    if (reservaCubiertaPorPuntos && puntosUsadosAplicados > 0) {
+      void aplicarPuntosReserva(newBooking, puntosUsadosAplicados, 0);
+    }
 
     // Reset form fields
     setClientName('');
@@ -6030,6 +6047,16 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       </div>
                     </div>
 
+                    {reservaCubiertaPorPuntos ? (
+                      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex gap-2">
+                        <CheckCircle2 className="shrink-0 mt-0.5" size={16} />
+                        <div>
+                          <span className="font-bold block">Tu tour está cubierto al 100% por tus puntos.</span>
+                          No necesitas pagar ni subir comprobante. Tu reserva quedará confirmada al enviarla.
+                        </div>
+                      </div>
+                    ) : (
+                    <>
                     <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl flex gap-2">
                       <AlertCircle className="text-amber-500 shrink-0 mt-0.5" size={16} />
                       <div className="text-xs text-amber-900">
@@ -6140,6 +6167,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         </button>
                       )}
                     </div>
+                    </>
+                    )}
 
                     {/* --- CANJE DE PUNTOS (actual): solo con sesión iniciada --- */}
                     {profile && (
@@ -6190,7 +6219,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     </div>
                     <button
                       type="submit"
-                      disabled={!bookingReceiptUrl || bookingReceiptUploading}
+                      disabled={!reservaCubiertaPorPuntos && (!bookingReceiptUrl || bookingReceiptUploading)}
                       className="tbc-btn w-full py-4 mt-5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                       id="btn-client-form-submit"
                     >
@@ -6198,9 +6227,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                       {bookingReceiptUploading ? 'Subiendo comprobante...' : 'Enviar reserva para aprobación'}
                     </button>
                     <p className="text-[10px] text-slate-400 text-center leading-relaxed">
-                      {!bookingReceiptUrl
-                        ? 'Debes pagar y subir tu comprobante para reservar.'
-                        : 'Tu reserva quedará en espera de aprobación. Te confirmaremos por WhatsApp.'}
+                      {reservaCubiertaPorPuntos
+                        ? 'Tu reserva quedará confirmada al instante con tus puntos.'
+                        : !bookingReceiptUrl
+                          ? 'Debes pagar y subir tu comprobante para reservar.'
+                          : 'Tu reserva quedará en espera de aprobación. Te confirmaremos por WhatsApp.'}
                     </p>
                   </div>
                   )}
@@ -6227,8 +6258,14 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         <span className="block font-mono text-xl font-bold text-sky-300 tracking-wider mt-1" id="success-booking-id">
                           {justCreatedBooking.id}
                         </span>
-                        <span className="inline-flex items-center gap-1.5 mt-2 rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-1 text-[9px] font-display font-semibold uppercase tracking-[0.1em] text-amber-200">
-                          <Clock size={11} /> En espera de aprobación
+                        <span className={`inline-flex items-center gap-1.5 mt-2 rounded-full border px-2.5 py-1 text-[9px] font-display font-semibold uppercase tracking-[0.1em] ${
+                          justCreatedBooking.estado === 'confirmada'
+                            ? 'border-emerald-300/30 bg-emerald-400/15 text-emerald-200'
+                            : 'border-amber-300/30 bg-amber-400/15 text-amber-200'
+                        }`}>
+                          {justCreatedBooking.estado === 'confirmada'
+                            ? <><CheckCircle2 size={11} /> Confirmada con puntos</>
+                            : <><Clock size={11} /> En espera de aprobación</>}
                         </span>
                       </div>
                     </div>
@@ -6237,8 +6274,9 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   {/* Toda la factura junta, en una sola tarjeta */}
                   <div className="px-6 py-6 sm:px-9 flex flex-col gap-5">
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      ¡Listo! Recibimos tu comprobante de pago. Tu reserva está{' '}
-                      <strong className="text-ink-900">en espera de aprobación</strong>. Te enviaremos la confirmación y esta factura por WhatsApp.
+                      {justCreatedBooking.estado === 'confirmada'
+                        ? <>¡Listo! Tu reserva quedó <strong className="text-ink-900">confirmada con tus puntos</strong>. No hubo pago ni comprobante. Te enviaremos la factura por WhatsApp.</>
+                        : <>¡Listo! Recibimos tu comprobante de pago. Tu reserva está <strong className="text-ink-900">en espera de aprobación</strong>. Te enviaremos la confirmación y esta factura por WhatsApp.</>}
                     </p>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-4">

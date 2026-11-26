@@ -51,7 +51,7 @@ export interface Guia {
   estado: 'disponible' | 'ocupado';
 }
 
-export type PaymentMethod = 'ACH' | 'Yappy' | 'Efectivo' | 'PayPal';
+export type PaymentMethod = 'ACH' | 'Yappy' | 'Efectivo' | 'PayPal' | 'Puntos';
 
 export interface Pago {
   id: string;

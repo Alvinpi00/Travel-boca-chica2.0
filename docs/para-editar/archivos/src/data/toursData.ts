@@ -70,5 +70,10 @@ export const PAYMENT_METHODS = {
     metodo: 'PayPal',
     detalles: 'Correo PayPal: pimentelalvin1@gmail.com',
     instrucciones: 'Envía el abono por PayPal a ese correo y sube la captura o el recibo de la transacción mostrando el monto y la referencia.'
+  },
+  Puntos: {
+    metodo: 'Puntos',
+    detalles: 'Tu reserva está cubierta por tus puntos de fidelización.',
+    instrucciones: 'No necesitas pagar ni subir comprobante; la reserva se confirma al enviarla.'
   }
 } as const;
