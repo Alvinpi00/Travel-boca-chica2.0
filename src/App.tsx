@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import InteractivePrototype from './components/InteractivePrototype';
-import { Anchor, Lock, ArrowRight, Instagram, MessageCircle } from 'lucide-react';
+import { Anchor, Lock, Instagram, MessageCircle } from 'lucide-react';
 
 const TikTokIcon = ({ size = 15 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -51,14 +51,6 @@ export default function App() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  // Navega a "Tours": desde ahí el cliente elige su excursión y continúa a reserva
-  const goToTours = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    setTimeout(() => {
-      document.querySelector<HTMLButtonElement>('#client-subtab-catalog')?.click();
-    }, 250);
-  };
 
   return (
     <div className="min-h-screen font-sans text-slate-800 antialiased">
@@ -120,14 +112,15 @@ export default function App() {
               >
                 <TikTokIcon size={17} />
               </a>
-              {!['administrador', 'operador'].includes(persona) && (
+              {persona === 'cliente_invitado' && (
                 <button
-                  onClick={goToTours}
+                  onClick={() => setShowLoginPortal(true)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-sky-300 text-ink-900 hover:bg-white font-display font-semibold uppercase tracking-[0.06em] text-[11px] sm:text-sm px-3.5 sm:px-5 py-2.5 transition-colors cursor-pointer"
+                  id="header-login-button"
                 >
-                  <span className="hidden sm:inline">Ver tours</span>
-                  <span className="sm:hidden">Tours</span>
-                  <ArrowRight size={15} />
+                  <Lock size={14} />
+                  <span className="hidden sm:inline">Iniciar sesión</span>
+                  <span className="sm:hidden">Ingresar</span>
                 </button>
               )}
             </div>

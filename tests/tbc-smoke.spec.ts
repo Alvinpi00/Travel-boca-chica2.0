@@ -13,6 +13,7 @@ test('Landing pública: menú completo + acceso desde el footer', async ({ page 
   await expect(page.locator('#client-subtab-catalog').first()).toBeVisible();
   await expect(page.locator('#client-subtab-track').first()).toBeVisible();
   await expect(page.locator('#client-nav-login').first()).toBeVisible();
+  await expect(page.locator('#header-login-button')).toBeVisible();
 
   // "Mis Puntos" solo aparece con sesión iniciada
   await expect(page.locator('#client-subtab-mis-puntos')).toHaveCount(0);
@@ -23,6 +24,16 @@ test('Landing pública: menú completo + acceso desde el footer', async ({ page 
   const footerLink = page.getByRole('link', { name: 'Iniciar sesión' }).first();
   await expect(footerLink).toBeVisible();
   await footerLink.click();
+  await expect(page.locator('#login-portal')).toBeVisible();
+});
+
+test('Header: el botón "Iniciar sesión" abre el portal', async ({ page }) => {
+  await page.goto('/');
+
+  const headerLogin = page.locator('#header-login-button');
+  await expect(headerLogin).toBeVisible();
+  await expect(headerLogin).toContainText('Iniciar sesión');
+  await headerLogin.click();
   await expect(page.locator('#login-portal')).toBeVisible();
 });
 
