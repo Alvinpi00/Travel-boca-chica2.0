@@ -4,6 +4,44 @@ Guía rápida para reorganizar/rediseñar la experiencia pública sin tocar la l
 
 > Los números de línea son orientativos: usa los textos de búsqueda porque se mueven con cada cambio.
 
+## Copias editables
+
+Dentro de `archivos/` hay una copia completa de los archivos que puedes editar, con la misma estructura que el proyecto:
+
+```text
+docs/para-editar/archivos/
+├── index.html
+└── src/
+    ├── index.css
+    ├── components/
+    │   ├── InteractivePrototype.tsx
+    │   ├── ImageCarousel.tsx
+    │   ├── ExtrasSelector.tsx
+    │   ├── RegistroView.tsx
+    │   ├── QRReservation.tsx
+    │   └── ui/index.tsx
+    ├── data/
+    │   ├── toursData.ts
+    │   └── mockData.ts
+    ├── hooks/useScrollHeader.ts
+    └── lib/motion.ts
+```
+
+**Importante:** son copias, no los archivos que usa la app. Puedes editarlas aquí y luego llevar los cambios al proyecto con:
+
+```bash
+bash docs/para-editar/sincronizar.sh
+```
+
+Después verifica:
+
+```bash
+export PATH=/tmp/opencode/node/bin:$PATH
+npx tsc --noEmit && npm run build && npm test
+```
+
+También puedes editar directamente los archivos en `src/`; esta carpeta existe para tener el conjunto completo a mano.
+
 ---
 
 ## 1. Edición visual directa (lo más seguro)

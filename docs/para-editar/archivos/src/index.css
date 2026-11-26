@@ -1,0 +1,728 @@
+@import url('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400&family=Roboto+Condensed:wght@400;500;600;700&family=Yellowtail&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Roboto", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Roboto Condensed", "Roboto", ui-sans-serif, system-ui, sans-serif;
+  --font-script: "Yellowtail", cursive;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* ═══════════════════════════════════════════════════════
+     PALETA "GOLFO PROFUNDO" — alineada a go.bocasdeltoro.travel
+     deep #0d3034 · teal #3c8f8b · aqua #a5e5d9
+     ═══════════════════════════════════════════════════════ */
+  --color-sky-50: #f1f9f7;
+  --color-sky-100: #dcefeb;
+  --color-sky-200: #bce0da;
+  --color-sky-300: #a5e5d9;
+  --color-sky-400: #7fd0c4;
+  --color-sky-500: #5bb8ac;
+  --color-sky-600: #3c8f8b;
+  --color-sky-700: #327471;
+  --color-sky-800: #2a5c5a;
+  --color-sky-900: #244c4a;
+  --color-sky-950: #0d3034;
+
+  /* Tinta profunda (verde marino oscuro) para superficies oscuras */
+  --color-ink-900: #0d3034;
+  --color-ink-800: #144247;
+  --color-ink-700: #1e5a5f;
+}
+
+/* ═══════════════════════════════════════════════════════
+   CUSTOM PROPERTIES — animation durations
+   (overridden by prefers-reduced-motion)
+   ═══════════════════════════════════════════════════════ */
+:root {
+  --tbc-duration-fast: 0.28s;
+  --tbc-duration-base: 0.45s;
+  --tbc-duration-slow: 0.7s;
+  --tbc-duration-reveal: 0.8s;
+  --tbc-ease-premium: cubic-bezier(0.16, 1, 0.3, 1);
+  --tbc-ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+  --tbc-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ═══════════ BASE ═══════════ */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: #3a4a49;
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(1200px 600px at 92% -10%, rgba(60, 143, 139, 0.10), transparent 62%),
+    radial-gradient(950px 520px at -6% 6%, rgba(165, 229, 217, 0.28), transparent 58%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: #3c8f8b;
+  color: #ffffff;
+}
+
+/* Scrollbar teal */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #7fd0c4, #3c8f8b);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #5bb8ac, #327471);
+  background-clip: content-box;
+}
+
+/* ═══════════════════════════════════════════════════════
+   KEYFRAMES — MICRO-ANIMACIONES & PREMIUM MOTION
+   ═══════════════════════════════════════════════════════ */
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(30px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-30px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-30px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(30px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.9); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.85; transform: scale(1.015); }
+}
+
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+
+@keyframes float {
+  0%   { transform: translateY(0) rotate(0deg); }
+  25%  { transform: translateY(-4px) rotate(0.5deg); }
+  50%  { transform: translateY(-8px) rotate(0deg); }
+  75%  { transform: translateY(-4px) rotate(-0.5deg); }
+  100% { transform: translateY(0) rotate(0deg); }
+}
+
+/* ═══════════ ANIMATION UTILITY CLASSES ═══════════ */
+
+.animate-fade-in {
+  animation: fadeIn var(--tbc-duration-base) var(--tbc-ease-premium) forwards;
+}
+
+.animate-spin-slow {
+  animation: spin 8s linear infinite;
+}
+
+.animate-floaty { animation: floaty 5s ease-in-out infinite; }
+
+.animate-slide-up {
+  animation: slideUp var(--tbc-duration-base) var(--tbc-ease-premium) both;
+  animation-delay: var(--delay, 0s);
+}
+
+.animate-slide-down {
+  animation: slideDown var(--tbc-duration-base) var(--tbc-ease-premium) both;
+  animation-delay: var(--delay, 0s);
+}
+
+.animate-slide-left {
+  animation: slideInLeft var(--tbc-duration-base) var(--tbc-ease-premium) both;
+  animation-delay: var(--delay, 0s);
+}
+
+.animate-slide-right {
+  animation: slideInRight var(--tbc-duration-base) var(--tbc-ease-premium) both;
+  animation-delay: var(--delay, 0s);
+}
+
+.animate-scale-in {
+  animation: scaleIn var(--tbc-duration-fast) var(--tbc-ease-premium) both;
+  animation-delay: var(--delay, 0s);
+}
+
+.animate-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(60, 143, 139, 0) 0%,
+    rgba(60, 143, 139, 0.08) 50%,
+    rgba(60, 143, 139, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 2s ease-in-out infinite;
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 3s var(--tbc-ease-out) infinite;
+}
+
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
+/* ═══════════ STAGGER DELAYS ═══════════ */
+.tbc-stagger-1 { --delay: 0.1s; animation-delay: 0.1s; }
+.tbc-stagger-2 { --delay: 0.2s; animation-delay: 0.2s; }
+.tbc-stagger-3 { --delay: 0.3s; animation-delay: 0.3s; }
+.tbc-stagger-4 { --delay: 0.4s; animation-delay: 0.4s; }
+.tbc-stagger-5 { --delay: 0.5s; animation-delay: 0.5s; }
+.tbc-stagger-6 { --delay: 0.6s; animation-delay: 0.6s; }
+
+/* ═══════════════════════════════════════════════════════
+   UTILIDADES DE DISEÑO (estilo referencia)
+   ═══════════════════════════════════════════════════════ */
+
+/* Texto con degradado teal→aqua */
+.tbc-grad-text {
+  background: linear-gradient(95deg, #327471 0%, #3c8f8b 45%, #a5e5d9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Enhanced gradient text with hover animation */
+.tbc-text-gradient {
+  background: linear-gradient(
+    95deg,
+    #327471 0%,
+    #3c8f8b 30%,
+    #5bb8ac 50%,
+    #a5e5d9 70%,
+    #3c8f8b 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition: background-position 0.5s var(--tbc-ease-out);
+}
+.tbc-text-gradient:hover {
+  background-position: 100% center;
+}
+
+/* Superficie de cristal (glassmorphism) */
+.tbc-glass {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+}
+
+.tbc-glass-dark {
+  background: rgba(13, 48, 52, 0.72);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+/* ═══════════ BUTTONS ═══════════ */
+
+/* Botón primario: píldora deep teal, mayúsculas condensed (como la referencia) */
+.tbc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.95em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  background: #0d3034;
+  color: #ffffff;
+  box-shadow: 0 10px 24px -12px rgba(13, 48, 52, 0.55);
+  transition: transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.tbc-btn:hover {
+  background: #144247;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -12px rgba(13, 48, 52, 0.6);
+}
+.tbc-btn:active { transform: translateY(0); }
+
+/* Botón claro: píldora blanca con texto deep (para fondos oscuros) */
+.tbc-btn-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.95em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0d3034;
+  box-shadow: 0 10px 24px -14px rgba(13, 48, 52, 0.5);
+  transition: transform 0.15s ease, background 0.2s ease;
+}
+.tbc-btn-light:hover {
+  background: #f0f7f6;
+  transform: translateY(-1px);
+}
+.tbc-btn-light:active { transform: translateY(0); }
+
+/* Botón oscuro (alias deep) */
+.tbc-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  background: #0d3034;
+  color: #ffffff;
+  box-shadow: 0 10px 24px -12px rgba(13, 48, 52, 0.55);
+  transition: transform 0.15s ease, background 0.2s ease;
+}
+.tbc-btn-dark:hover {
+  transform: translateY(-1px);
+  background: #144247;
+}
+
+/* ═══════════ CARDS ═══════════ */
+
+/* Tarjeta premium: radio 28px como la referencia */
+.tbc-card {
+  background: #ffffff;
+  border: 1px solid rgba(13, 48, 52, 0.08);
+  border-radius: 28px;
+  box-shadow: 0 18px 40px -20px rgba(13, 48, 52, 0.30);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.tbc-card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 28px 56px -24px rgba(13, 48, 52, 0.38);
+}
+
+/* Frosted glass card variant */
+.tbc-card-glass {
+  background: rgba(255, 255, 255, 0.60);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 28px;
+  box-shadow:
+    0 18px 40px -20px rgba(13, 48, 52, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.3s var(--tbc-ease-premium), box-shadow 0.3s var(--tbc-ease-out);
+}
+.tbc-card-glass:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 24px 48px -20px rgba(13, 48, 52, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* Dark themed card */
+.tbc-card-dark {
+  background: #0d3034;
+  border: 1px solid rgba(60, 143, 139, 0.15);
+  border-radius: 28px;
+  color: #dcefeb;
+  box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.45);
+  transition: transform 0.3s var(--tbc-ease-premium), box-shadow 0.3s var(--tbc-ease-out), border-color 0.3s ease;
+}
+.tbc-card-dark:hover {
+  transform: translateY(-3px);
+  border-color: rgba(60, 143, 139, 0.3);
+  box-shadow: 0 28px 56px -24px rgba(0, 0, 0, 0.55);
+}
+
+/* ═══════════ SECTION LABEL ═══════════ */
+
+/* Pastilla / etiqueta de sección: mayúsculas condensed */
+.tbc-section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: #327471;
+  background: rgba(60, 143, 139, 0.09);
+  border: 1px solid rgba(60, 143, 139, 0.2);
+  border-radius: 999px;
+  padding: 0.4rem 0.95rem;
+}
+
+/* ═══════════ MODAL SCALE-IN ═══════════ */
+
+/* Aparición escalonada de modales */
+@keyframes tbc-scale-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Ocultar barra de scroll en carruseles de enlaces */
+.tbc-no-scrollbar::-webkit-scrollbar { display: none; }
+.tbc-no-scrollbar { scrollbar-width: none; }
+
+/* ═══════════════════════════════════════════════════════
+   FORMULARIO DE RESERVA PREMIUM
+   ═══════════════════════════════════════════════════════ */
+.tbc-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: none;
+  border-radius: 999px;
+  background: #0d3034;
+  color: #a5e5d9;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.tbc-form-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #0d3034;
+}
+.tbc-summary { position: static; }
+@media (min-width: 768px) {
+  .tbc-summary { position: sticky; top: 150px; }
+}
+.tbc-pay-option {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.8rem;
+  border: 1px solid #dcefeb;
+  border-radius: 14px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+.tbc-pay-option:hover {
+  border-color: #7fd0c4;
+  transform: translateY(-1px);
+}
+.tbc-pay-option.is-selected {
+  border-color: #3c8f8b;
+  background: #f1f9f7;
+  box-shadow: 0 8px 20px -14px rgba(13, 48, 52, 0.55);
+}
+.tbc-pay-option:focus-within {
+  outline: 2px solid #3c8f8b;
+  outline-offset: 2px;
+}
+
+/* ═══════════ HERO CINEMATIC ═══════════ */
+
+/* Hero cinematográfico: movimiento muy lento, solo transform */
+@keyframes tbc-kenburns {
+  from { transform: scale(1.01) translate3d(0, 0, 0); }
+  to   { transform: scale(1.09) translate3d(-1%, -1%, 0); }
+}
+.tbc-hero-media {
+  animation: tbc-kenburns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* ═══════════════════════════════════════════════════════
+   SCROLL REVEAL SYSTEM
+   Progressive reveal via Intersection Observer
+   ═══════════════════════════════════════════════════════ */
+
+.tbc-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition:
+    opacity var(--tbc-duration-slow) var(--tbc-ease-premium),
+    transform var(--tbc-duration-slow) var(--tbc-ease-premium);
+  will-change: opacity, transform;
+}
+.tbc-reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Reveal from left */
+.tbc-reveal-left {
+  opacity: 0;
+  transform: translateX(-30px);
+  transition:
+    opacity var(--tbc-duration-reveal) var(--tbc-ease-premium),
+    transform var(--tbc-duration-reveal) var(--tbc-ease-premium);
+  will-change: opacity, transform;
+}
+.tbc-reveal-left.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Reveal from right */
+.tbc-reveal-right {
+  opacity: 0;
+  transform: translateX(30px);
+  transition:
+    opacity var(--tbc-duration-reveal) var(--tbc-ease-premium),
+    transform var(--tbc-duration-reveal) var(--tbc-ease-premium);
+  will-change: opacity, transform;
+}
+.tbc-reveal-right.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Reveal with scale */
+.tbc-reveal-scale {
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity var(--tbc-duration-reveal) var(--tbc-ease-premium),
+    transform var(--tbc-duration-reveal) var(--tbc-ease-spring);
+  will-change: opacity, transform;
+}
+.tbc-reveal-scale.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* ═══════════════════════════════════════════════════════
+   HOVER EFFECT CLASSES
+   ═══════════════════════════════════════════════════════ */
+
+.tbc-hover-lift {
+  transition: transform 0.3s var(--tbc-ease-premium), box-shadow 0.3s var(--tbc-ease-out);
+}
+.tbc-hover-lift:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px -16px rgba(13, 48, 52, 0.30);
+}
+
+.tbc-hover-glow {
+  transition: box-shadow 0.35s var(--tbc-ease-out);
+}
+.tbc-hover-glow:hover {
+  box-shadow:
+    0 0 0 1px rgba(60, 143, 139, 0.15),
+    0 4px 16px -4px rgba(60, 143, 139, 0.25),
+    0 8px 32px -8px rgba(60, 143, 139, 0.15);
+}
+
+.tbc-hover-scale {
+  transition: transform 0.3s var(--tbc-ease-premium);
+}
+.tbc-hover-scale:hover {
+  transform: scale(1.03);
+}
+
+/* ═══════════ PARALLAX HELPER ═══════════ */
+.tbc-parallax {
+  transform: translateZ(0);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+/* ═══════════════════════════════════════════════════════
+   LOADING SKELETON
+   ═══════════════════════════════════════════════════════ */
+.tbc-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: #dcefeb;
+  border-radius: 12px;
+}
+.tbc-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.5) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+/* ═══════════ ACCESSIBILITY — FOCUS VISIBLE ═══════════ */
+
+/* Foco visible y accesible en toda la app */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #3c8f8b;
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* ═══════════════════════════════════════════════════════
+   PREFERS REDUCED MOTION
+   ═══════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tbc-duration-fast: 0.001ms;
+    --tbc-duration-base: 0.001ms;
+    --tbc-duration-slow: 0.001ms;
+    --tbc-duration-reveal: 0.001ms;
+  }
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .tbc-reveal,
+  .tbc-reveal-left,
+  .tbc-reveal-right,
+  .tbc-reveal-scale {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ═══════════ NOISE TEXTURE ═══════════ */
+
+/* Marca de agua sutil para superficies oscuras */
+.tbc-noise::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+  pointer-events: none;
+  opacity: 0.5;
+}
+/* ═══════════════════════════════════════════════════════════════
+   AJUSTES AL index.css — pega este bloque AL FINAL del archivo
+   (o reemplaza las reglas indicadas). Todo anima transform/opacity.
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 1) Fondo fijo sin repaint en cada scroll.
+      `background-attachment: fixed` en body fuerza repintado continuo
+      y iOS lo ignora. Mover los degradados a una capa fija compuesta. */
+body { background-image: none; background-attachment: scroll; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1200px 600px at 92% -10%, rgba(60, 143, 139, 0.10), transparent 62%),
+    radial-gradient(950px 520px at -6% 6%, rgba(165, 229, 217, 0.28), transparent 58%);
+}
+
+/* 2) Ken Burns: una sola pasada lenta que aterriza, en vez de
+      oscilar para siempre (movimiento constante sin motivo). */
+.tbc-hero-media {
+  animation: tbc-kenburns 26s var(--tbc-ease-out) forwards;
+  will-change: transform;
+}
+
+/* 3) Reveal por CSS: si no hay JS el contenido NO debe quedar invisible. */
+@media (scripting: none) {
+  .tbc-reveal, .tbc-reveal-left, .tbc-reveal-right, .tbc-reveal-scale {
+    opacity: 1; transform: none;
+  }
+}
+
+/* 4) Feedback táctil en botones (micro, 150 ms). */
+.tbc-btn, .tbc-btn-light, .tbc-btn-dark { will-change: transform; }
+.tbc-btn:active, .tbc-btn-light:active, .tbc-btn-dark:active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: 0.1s;
+}
+.tbc-btn:disabled, .tbc-btn-light:disabled, .tbc-btn-dark:disabled {
+  opacity: 0.55; transform: none; cursor: not-allowed; box-shadow: none;
+}
+
+/* 5) Zoom progresivo de imagen en tarjetas (solo dispositivos con hover,
+      para no dispararse con el primer toque en móvil). */
+.tbc-zoom { overflow: hidden; }
+.tbc-zoom img, .tbc-zoom .tbc-zoom-target {
+  transition: transform 0.9s var(--tbc-ease-premium);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tbc-zoom:hover img, .tbc-zoom:hover .tbc-zoom-target { transform: scale(1.06); }
+  .tbc-card-hover:hover { transform: translateY(-4px); }
+}
+@media (hover: none) {
+  .tbc-card-hover:hover, .tbc-card-glass:hover, .tbc-card-dark:hover,
+  .tbc-hover-lift:hover, .tbc-hover-scale:hover { transform: none; }
+}
+
+/* 6) Subrayado animado para enlaces de navegación. */
+.tbc-link {
+  position: relative;
+  display: inline-block;
+}
+.tbc-link::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -3px;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.35s var(--tbc-ease-premium);
+}
+.tbc-link:hover::after, .tbc-link[aria-current="page"]::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+
+/* 7) Header sticky: que los anclajes no queden tapados. */
+html { scroll-padding-top: 96px; }
+
+/* 8) Pausar animaciones infinitas decorativas cuando no se ven
+      (añade la clase .is-offscreen desde un IntersectionObserver si usas floaty/float). */
+.is-offscreen, .is-offscreen * { animation-play-state: paused !important; }
+
+/* 9) Reduced motion: complementa el bloque existente. */
+@media (prefers-reduced-motion: reduce) {
+  .tbc-hero-media { animation: none; }
+  .tbc-zoom:hover img, .tbc-card-hover:hover, .tbc-hover-lift:hover { transform: none; }
+  .tbc-link::after { transition: none; }
+}

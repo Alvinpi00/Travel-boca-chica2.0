@@ -4,7 +4,7 @@ Cópiala o síguela cada vez que edites la interfaz del visitante.
 
 ## Diseño
 
-- [ ] El cambio se hizo en `src/components/InteractivePrototype.tsx`, `src/index.css` o en los componentes listados en `README.md`.
+- [ ] El cambio se hizo en los archivos reales de `src/` o en las copias de `archivos/` y luego se sincronizó con `bash docs/para-editar/sincronizar.sh`.
 - [ ] No se tocó lógica de reservas, Supabase ni los paneles de operador/administrador.
 - [ ] El hero tiene un solo CTA principal y el secundario lleva a otro destino (`Ver excursiones` / `Consultar mi reserva`).
 - [ ] La navegación móvil sigue Visible y deslizable.
