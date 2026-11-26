@@ -250,6 +250,7 @@ ALTER TABLE public.bookings
 
 -- Compatibilidad con bases ya creadas antes de esta columna.
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS notas_especiales TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS puntos_canjeados_aplicados BOOLEAN NOT NULL DEFAULT false;
 
 -- Indices para puntos y reservas
 CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON public.bookings (user_id);

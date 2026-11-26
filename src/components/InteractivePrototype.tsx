@@ -913,6 +913,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       fechaCreacion: new Date().toISOString(),
       pagos: pagosIniciales,
       puntosUsados: puntosUsadosAplicados,
+      puntosCanjeadosAplicados: puntosUsadosAplicados > 0,
       descuentoPuntos: costCalculations.descuentoPuntos,
       historialCambios: [
         { fecha: new Date().toISOString(), usuario: 'Cliente Invitado (Web)', action: reservaCubiertaPorPuntos
@@ -967,6 +968,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           metodo_pago: reservaCubiertaPorPuntos ? 'Puntos' : clientPaymentMethod,
           descuento_puntos: costCalculations.descuentoPuntos || 0,
           puntos_usados: puntosUsadosAplicados,
+          puntos_canjeados_aplicados: puntosUsadosAplicados > 0,
           comprobante_url: reservaCubiertaPorPuntos ? null : bookingReceiptUrl,
           comprobante_nombre: reservaCubiertaPorPuntos ? null : bookingReceiptName,
           comprobante_tipo: reservaCubiertaPorPuntos ? null : bookingReceiptType,
@@ -1019,7 +1021,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
     setJustCreatedBooking(newBooking);
     setClientSubTab('success');
-    if (reservaCubiertaPorPuntos && puntosUsadosAplicados > 0) {
+    if (puntosUsadosAplicados > 0) {
       void aplicarPuntosReserva(newBooking, puntosUsadosAplicados, 0);
     }
 
@@ -1543,6 +1545,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (selectedValidationBooking?.id === bookingId) {
       setSelectedValidationBooking(updatedBooking);
       setValAbono(0);
+    }
+    if (newSaldo <= 0 && !(booking.puntosGanados || 0)) {
+      void aplicarPuntosReserva(booking, 0, calcularPuntosPorPago(booking.costoTotal));
     }
     showToast(`¡Pago de $${approvedAmount.toFixed(2)} verificado y aprobado con éxito!`, 'success');
   };
@@ -3559,7 +3564,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     }
 
     // --- PUNTOS: canje al confirmar y acumulación SOLO si el pago quedó saldado ---
-    const puntosCanjeados = Math.max(0, selectedValidationBooking.puntosUsados || 0);
+    const puntosCanjeados = selectedValidationBooking.puntosCanjeadosAplicados
+      ? 0
+      : Math.max(0, selectedValidationBooking.puntosUsados || 0);
     const puntosGanadosAlConfirmar = finalSaldo <= 0
       ? calcularPuntosPorPago(selectedValidationBooking.costoTotal)
       : 0;
@@ -7987,7 +7994,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {tours.filter(t => t.estadoPublicacion === 'pendiente_aprobacion' || t.estadoPublicacion === 'rechazado').map(t => (
-                    <div key={t.id} className={`border rounded-xl p-3 flex flex-col gap-1 ${t.estadoPublicacion === 'rechazado' ? 'border-rose-200 bg-rose-50/40' : 'border-amber-200 bg-amber-50/40'}`}>
+                    <div key={t.id} className="flex flex-col gap-2">
+                      <div className={`border rounded-xl p-3 flex flex-col gap-1 ${t.estadoPublicacion === 'rechazado' ? 'border-rose-200 bg-rose-50/40' : 'border-amber-200 bg-amber-50/40'}`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-800 truncate">{t.nombre}</span>
                         <span className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${t.estadoPublicacion === 'rechazado' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
@@ -8013,15 +8021,23 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         Editar y reenviar
                       </button>
                     </div>
+                      {editingTourId === t.id && (
+                        <div className="border-t pt-3">
+                          {renderTourEditor()}
+                        </div>
+                      )}
+                    </div>
                   ))}
                   {tours.every(t => t.estadoPublicacion !== 'pendiente_aprobacion' && t.estadoPublicacion !== 'rechazado') && (
                     <p className="text-[11px] text-slate-400 italic col-span-full">No tienes propuestas pendientes.</p>
                   )}
                 </div>
 
-                <div className="border-t pt-4">
-                  {renderTourEditor()}
-                </div>
+                {!editingTourId && (
+                  <div className="border-t pt-4">
+                    {renderTourEditor()}
+                  </div>
+                )}
               </div>
             )}
 

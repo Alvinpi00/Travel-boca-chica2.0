@@ -110,6 +110,7 @@ export interface Booking {
   islasSeleccionadas?: string[];
   puntosGanados?: number;
   puntosUsados?: number;
+  puntosCanjeadosAplicados?: boolean;
   descuentoPuntos?: number;
   puntoRecogida?: string;
   comprobanteTipo?: string;
