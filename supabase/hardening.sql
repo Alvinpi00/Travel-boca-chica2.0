@@ -93,6 +93,26 @@ CREATE POLICY clients_select_staff ON public.clients
     )
   );
 
+-- Avisar al visitante si el correo o celular ya pertenece a una cuenta.
+CREATE OR REPLACE FUNCTION public.cuenta_existe(p_email TEXT, p_telefono TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE (nullif(trim(coalesce(p_email, '')), '') IS NOT NULL
+           AND lower(p.email) = lower(trim(p_email)))
+       OR (nullif(trim(coalesce(p_telefono, '')), '') IS NOT NULL
+           AND regexp_replace(coalesce(p.telefono, ''), '\D', '', 'g') =
+               regexp_replace(p_telefono, '\D', '', 'g'))
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.cuenta_existe(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.cuenta_existe(TEXT, TEXT) TO anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- 2) Consulta pública de reserva SOLO por código (sin exponer la tabla)
 -- ---------------------------------------------------------------------------

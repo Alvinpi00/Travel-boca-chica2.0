@@ -254,6 +254,25 @@ CREATE INDEX IF NOT EXISTS idx_bookings_estado ON public.bookings (estado);
 CREATE INDEX IF NOT EXISTS idx_loyalty_transactions_user_id ON public.loyalty_transactions (user_id);
 
 -- --------------------------------------------------------------------------
+-- Avisar al visitante si el correo o celular ya pertenece a una cuenta.
+CREATE OR REPLACE FUNCTION public.cuenta_existe(p_email TEXT, p_telefono TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE (nullif(trim(coalesce(p_email, '')), '') IS NOT NULL
+           AND lower(p.email) = lower(trim(p_email)))
+       OR (nullif(trim(coalesce(p_telefono, '')), '') IS NOT NULL
+           AND regexp_replace(coalesce(p.telefono, ''), '\D', '', 'g') =
+               regexp_replace(p_telefono, '\D', '', 'g'))
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.cuenta_existe(TEXT, TEXT) TO anon, authenticated;
+
 -- 4) ROW LEVEL SECURITY (RLS) EN TODAS LAS TABLAS — anon NUNCA ve ajenos
 --    Nota: políticas se definen con la función "Service Role" (supervisora).
 -- --------------------------------------------------------------------------

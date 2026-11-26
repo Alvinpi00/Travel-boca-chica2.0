@@ -625,6 +625,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [clientPhone, setClientPhone] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [clientNotes, setClientNotes] = useState('');
+  const [cuentaDetectada, setCuentaDetectada] = useState(false);
   const [bookingStep, setBookingStep] = useState(0);
   const [clientPaymentMethod, setClientPaymentMethod] = useState<PaymentMethod>('Yappy');
   const [tourDetalle, setTourDetalle] = useState<Tour | null>(null);
@@ -639,6 +640,9 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [equipoPerfiles, setEquipoPerfiles] = useState<Profile[]>([]);
   const [vencimientosPerfil, setVencimientosPerfil] = useState<Record<string, string>>({});
+  const [movimientosPorPerfil, setMovimientosPorPerfil] = useState<Record<string, any[]>>({});
+  const [filtroDirectorio, setFiltroDirectorio] = useState<'con' | 'sin' | 'todos'>('con');
+  const [clienteHistorial, setClienteHistorial] = useState<{ nombre: string; puntos: number; movimientos: any[] } | null>(null);
   const [loyaltyTransactions, setLoyaltyTransactions] = useState<LoyaltyTransaction[]>([]);
   const [islands, setIslands] = useState<Island[]>(INITIAL_ISLANDS);
   const [tourExtras, setTourExtras] = useState<TourExtra[]>(INITIAL_TOUR_EXTRAS);
@@ -790,6 +794,23 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (input) input.value = '';
   };
 
+  const verificarCuentaRegistrada = async () => {
+    if (!isSupabaseConfigured || !supabase || !clientEmail.trim() && !clientPhone.trim()) {
+      setCuentaDetectada(false);
+      return;
+    }
+    try {
+      const { data } = await supabase.rpc('cuenta_existe', {
+        p_email: clientEmail.trim(),
+        p_telefono: clientPhone.trim(),
+      });
+      setCuentaDetectada(Boolean(data));
+    } catch (err) {
+      console.warn('No se pudo verificar si ya existe cuenta:', err);
+      setCuentaDetectada(false);
+    }
+  };
+
   // Avance por pasos: no se puede seguir sin completar el apartado actual.
   const avanzarPasoReserva = () => {
     if (bookingStep === 0) {
@@ -809,6 +830,10 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     } else if (bookingStep === 1) {
       if (!clientName.trim() || !clientPhone.trim()) {
         showToast('Nombre y Teléfono son campos requeridos.', 'error');
+        return;
+      }
+      if (!profile && cuentaDetectada) {
+        showToast('Ese correo o celular ya tiene una cuenta. Inicia sesión para continuar.', 'error');
         return;
       }
       setBookingStep(2);
@@ -879,7 +904,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       costoTotal: costCalculations.total,
       abono: 0,
       saldoPendiente: reservaCubiertaPorPuntos ? 0 : costCalculations.total,
-      estado: reservaCubiertaPorPuntos ? 'confirmada' : 'pendiente_validacion',
+      estado: 'pendiente_validacion',
       metodoPago: reservaCubiertaPorPuntos ? 'Puntos' : clientPaymentMethod,
       comprobanteUrl: reservaCubiertaPorPuntos ? undefined : bookingReceiptUrl,
       comprobanteName: reservaCubiertaPorPuntos ? undefined : bookingReceiptName,
@@ -891,7 +916,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       descuentoPuntos: costCalculations.descuentoPuntos,
       historialCambios: [
         { fecha: new Date().toISOString(), usuario: 'Cliente Invitado (Web)', action: reservaCubiertaPorPuntos
-          ? `Reserva creada y confirmada usando ${puntosUsadosAplicados} puntos de fidelización. No requirió pago ni comprobante.`
+          ? `Reserva creada usando ${puntosUsadosAplicados} puntos de fidelización como método de pago. Pendiente de asignación de lancha y guía por Operaciones.`
           : `Reserva creada con comprobante de pago (${bookingReceiptName}). Estado: Pendiente de Validación.` }
       ]
     };
@@ -938,7 +963,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           costo_total: costCalculations.total,
           abono: 0,
           saldo_pendiente: reservaCubiertaPorPuntos ? 0 : costCalculations.total,
-          estado: reservaCubiertaPorPuntos ? 'confirmada' : 'pendiente_validacion',
+          estado: 'pendiente_validacion',
           metodo_pago: reservaCubiertaPorPuntos ? 'Puntos' : clientPaymentMethod,
           descuento_puntos: costCalculations.descuentoPuntos || 0,
           puntos_usados: puntosUsadosAplicados,
@@ -3919,6 +3944,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   // Al iniciar sesión, precarga los datos del perfil en el formulario (siempre editables)
   useEffect(() => {
     if (!profile) return;
+    setCuentaDetectada(false);
     setClientName(prev => prev || profile.nombre || '');
     setClientEmail(prev => prev || profile.email || '');
     setClientPhone(prev => prev || profile.telefono || '');
@@ -4048,6 +4074,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     if (!['administrador', 'operador'].includes(persona)) {
       setEquipoPerfiles([]);
       setVencimientosPerfil({});
+      setMovimientosPorPerfil({});
       return;
     }
     let cancelado = false;
@@ -4074,11 +4101,23 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       });
     supabase
       .from('loyalty_transactions')
-      .select('user_id, puntos, tipo, fecha_caducidad')
+      .select('id, user_id, puntos, tipo, descripcion, created_at, fecha_caducidad')
       .then(({ data, error }) => {
         if (cancelado || error) return;
         const mapa: Record<string, string> = {};
+        const movimientos: Record<string, any[]> = {};
         for (const mv of data || []) {
+          movimientos[mv.user_id] = [
+            ...(movimientos[mv.user_id] || []),
+            {
+              id: mv.id,
+              puntos: mv.puntos,
+              tipo: mv.tipo,
+              descripcion: mv.descripcion,
+              createdAt: mv.created_at,
+              fechaCaducidad: mv.fecha_caducidad,
+            },
+          ];
           if (mv.tipo !== 'acumulado' || !mv.fecha_caducidad) continue;
           const actual = mapa[mv.user_id];
           if (!actual || new Date(mv.fecha_caducidad) < new Date(actual)) {
@@ -4086,6 +4125,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
           }
         }
         setVencimientosPerfil(mapa);
+        setMovimientosPorPerfil(movimientos);
       });
     return () => { cancelado = true; };
   }, [persona, adminSubTab, operatorSubTab]);
@@ -4097,6 +4137,38 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
     );
     return Math.max(0, perfil?.puntosTotales || 0);
+  };
+
+  const clienteTieneCuenta = (c: { email?: string; telefono: string }): boolean => {
+    const tel = String(c.telefono || '').replace(/\D/g, '');
+    return equipoPerfiles.some(p =>
+      (c.email && p.email?.toLowerCase() === c.email.toLowerCase()) ||
+      (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
+    );
+  };
+
+  const perfilDeCliente = (c: { email?: string; telefono: string }) => {
+    const tel = String(c.telefono || '').replace(/\D/g, '');
+    return equipoPerfiles.find(p =>
+      (c.email && p.email?.toLowerCase() === c.email.toLowerCase()) ||
+      (tel && p.telefono && p.telefono.replace(/\D/g, '') === tel)
+    );
+  };
+
+  const clientesFiltrados = clients.filter((c) =>
+    filtroDirectorio === 'todos' ? true : filtroDirectorio === 'con' ? clienteTieneCuenta(c) : !clienteTieneCuenta(c)
+  );
+
+  const abrirHistorialCliente = (c: { nombre: string; email?: string; telefono: string }) => {
+    const perfil = perfilDeCliente(c);
+    if (!perfil) return;
+    setClienteHistorial({
+      nombre: c.nombre,
+      puntos: perfil.puntosTotales || 0,
+      movimientos: [...(movimientosPorPerfil[perfil.id] || [])].sort(
+        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      ),
+    });
   };
 
   const vencimientoDeCliente = (c: { email?: string; telefono: string }): string | null => {
@@ -5978,6 +6050,19 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                         <span className="tbc-form-section-title">Tus datos de contacto</span>
                       </div>
+                      {cuentaDetectada && !profile && (
+                        <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex flex-col gap-2">
+                          <span className="font-bold">Ya existe una cuenta con ese correo o celular.</span>
+                          <p className="leading-relaxed">Inicia sesión para usar tus puntos y guardar tu historial de reservas.</p>
+                          <button
+                            type="button"
+                            onClick={openLoginPortal}
+                            className="self-start px-3 py-1.5 bg-amber-900 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                          >
+                            Iniciar sesión
+                          </button>
+                        </div>
+                      )}
                       <h5 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Datos de Contacto</h5>
                       <div>
                         <label className="block text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5">Nombre Completo (Turista Principal)</label>
@@ -6284,8 +6369,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                             ? 'border-emerald-300/30 bg-emerald-400/15 text-emerald-200'
                             : 'border-amber-300/30 bg-amber-400/15 text-amber-200'
                         }`}>
-                          {justCreatedBooking.estado === 'confirmada'
-                            ? <><CheckCircle2 size={11} /> Confirmada con puntos</>
+                          {justCreatedBooking.metodoPago === 'Puntos'
+                            ? <><Clock size={11} /> Pagada con puntos · pendiente de asignación</>
                             : <><Clock size={11} /> En espera de aprobación</>}
                         </span>
                       </div>
@@ -6295,8 +6380,8 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                   {/* Toda la factura junta, en una sola tarjeta */}
                   <div className="px-6 py-6 sm:px-9 flex flex-col gap-5">
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      {justCreatedBooking.estado === 'confirmada'
-                        ? <>¡Listo! Tu reserva quedó <strong className="text-ink-900">confirmada con tus puntos</strong>. No hubo pago ni comprobante. Te enviaremos la factura por WhatsApp.</>
+                      {justCreatedBooking.metodoPago === 'Puntos'
+                        ? <>¡Listo! Pagaste con <strong className="text-ink-900">{justCreatedBooking.puntosUsados || 0} puntos</strong>. No necesitaste comprobante; Operaciones asignará la lancha y confirmará tu reserva.</>
                         : <>¡Listo! Recibimos tu comprobante de pago. Tu reserva está <strong className="text-ink-900">en espera de aprobación</strong>. Te enviaremos la confirmación y esta factura por WhatsApp.</>}
                     </p>
 
@@ -7746,7 +7831,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                   {/* Right: Client List table */}
                   <div className="md:col-span-7">
-                    <h4 className="font-bold text-slate-900 text-sm mb-4">Directorio de Clientes Centralizado</h4>
+                    <h4 className="font-bold text-slate-900 text-sm mb-3">Directorio de Clientes Centralizado</h4>
+                    <div className="flex flex-wrap gap-1 mb-3">
+                      {([
+                        ['con', `Con cuenta (${clients.filter(clienteTieneCuenta).length})`],
+                        ['sin', `Sin cuenta (${clients.filter(c => !clienteTieneCuenta(c)).length})`],
+                        ['todos', `Todos (${clients.length})`],
+                      ] as const).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setFiltroDirectorio(id)}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer ${
+                            filtroDirectorio === id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                     <div className="overflow-x-auto">
                       <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
                         <thead>
@@ -7762,16 +7865,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50">
-                          {clients.map(c => (
+                          {clientesFiltrados.map(c => (
                             <tr key={c.id} className={`hover:bg-slate-50 transition-colors ${editingClientId === c.id ? 'bg-amber-50/50' : ''}`}>
                               <td className="p-2 font-bold text-slate-800">{c.nombre}</td>
                               <td className="p-2 font-mono">{c.telefono}</td>
                               <td className="p-2 text-slate-500">{c.email || '-'}</td>
                               <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
-                              <td className="p-2 font-mono font-bold text-emerald-700">{puntosDeCliente(c)}</td>
-                              <td className="p-2 font-mono text-[10px] text-amber-700">{formatearVencimientoPanel(vencimientoDeCliente(c))}</td>
+                              <td className="p-2 font-mono font-bold text-emerald-700">{clienteTieneCuenta(c) ? puntosDeCliente(c) : '—'}</td>
+                              <td className="p-2 font-mono text-[10px] text-amber-700">{clienteTieneCuenta(c) ? formatearVencimientoPanel(vencimientoDeCliente(c)) : 'Sin cuenta'}</td>
                               <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
                               <td className="p-2 text-right">
+                                {clienteTieneCuenta(c) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirHistorialCliente(c)}
+                                    className="mr-1.5 px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-extrabold text-[10px] rounded transition-all cursor-pointer"
+                                  >
+                                    Ver puntos
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -7877,7 +7989,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-mono font-black text-slate-900">{b.id}</span>
-                              <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-100 text-[9px] font-bold">{b.metodoPago}</span>
+                              <span className={`px-2 py-0.5 rounded border text-[9px] font-bold ${
+                                b.metodoPago === 'Puntos'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-100'
+                              }`}>{b.metodoPago === 'Puntos' ? 'Puntos (sin comprobante)' : b.metodoPago}</span>
                             </div>
                             <span className="font-bold text-xs text-slate-700">{b.nombreCliente}</span>
                             <span className="text-[10px] text-slate-400">{b.fechaTour} | {b.telefonoCliente}</span>
@@ -8022,9 +8138,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                    </div>
                                  </div>
                                ) : (
-                                 <div className="bg-slate-100 text-slate-400 p-8 text-center rounded-lg text-xs">
-                                   No hay comprobante cargado.
-                                 </div>
+                                 selectedValidationBooking.metodoPago === 'Puntos' ? (
+
+                                   <div className="bg-emerald-50 text-emerald-800 p-5 text-center rounded-lg text-xs border border-emerald-200">
+
+                                     <span className="font-bold block mb-1">Pago realizado con puntos de fidelización</span>
+
+                                     El cliente usó {selectedValidationBooking.puntosUsados || 0} puntos como método de pago. No requiere comprobante; confirme la reserva y asigne lancha/guía.
+
+                                   </div>
+
+                                 ) : (
+
+                                   <div className="bg-slate-100 text-slate-400 p-8 text-center rounded-lg text-xs">
+
+                                     No hay comprobante cargado.
+
+                                   </div>
+
+                                 )
                                )}
                              </div>
 
@@ -8442,7 +8574,11 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-mono font-black text-slate-900">{b.id}</span>
-                              <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-100 text-[9px] font-bold">{b.metodoPago}</span>
+                              <span className={`px-2 py-0.5 rounded border text-[9px] font-bold ${
+                                b.metodoPago === 'Puntos'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-100'
+                              }`}>{b.metodoPago === 'Puntos' ? 'Puntos (sin comprobante)' : b.metodoPago}</span>
                             </div>
                             <span className="font-bold text-xs text-slate-700">{b.nombreCliente}</span>
                             <span className="text-[10px] text-slate-400">{b.fechaTour} | {b.telefonoCliente}</span>
@@ -8587,9 +8723,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                    </div>
                                  </div>
                                ) : (
-                                 <div className="bg-slate-100 text-slate-400 p-8 text-center rounded-lg text-xs">
-                                   No hay comprobante cargado.
-                                 </div>
+                                 selectedValidationBooking.metodoPago === 'Puntos' ? (
+
+                                   <div className="bg-emerald-50 text-emerald-800 p-5 text-center rounded-lg text-xs border border-emerald-200">
+
+                                     <span className="font-bold block mb-1">Pago realizado con puntos de fidelización</span>
+
+                                     El cliente usó {selectedValidationBooking.puntosUsados || 0} puntos como método de pago. No requiere comprobante; confirme la reserva y asigne lancha/guía.
+
+                                   </div>
+
+                                 ) : (
+
+                                   <div className="bg-slate-100 text-slate-400 p-8 text-center rounded-lg text-xs">
+
+                                     No hay comprobante cargado.
+
+                                   </div>
+
+                                 )
                                )}
                              </div>
 
@@ -10454,7 +10606,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
 
                   {/* Right: Client List table */}
                   <div className="md:col-span-7">
-                    <h4 className="font-bold text-slate-900 text-sm mb-4">Directorio de Clientes Centralizado</h4>
+                    <h4 className="font-bold text-slate-900 text-sm mb-3">Directorio de Clientes Centralizado</h4>
+                    <div className="flex flex-wrap gap-1 mb-3">
+                      {([
+                        ['con', `Con cuenta (${clients.filter(clienteTieneCuenta).length})`],
+                        ['sin', `Sin cuenta (${clients.filter(c => !clienteTieneCuenta(c)).length})`],
+                        ['todos', `Todos (${clients.length})`],
+                      ] as const).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setFiltroDirectorio(id)}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer ${
+                            filtroDirectorio === id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                     <div className="overflow-x-auto">
                       <table className="min-w-full divide-y divide-slate-100 text-left text-xs">
                         <thead>
@@ -10470,16 +10640,25 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50">
-                          {clients.map(c => (
+                          {clientesFiltrados.map(c => (
                             <tr key={c.id} className={`hover:bg-slate-50 transition-colors ${editingClientId === c.id ? 'bg-emerald-50/50' : ''}`}>
                               <td className="p-2 font-bold text-slate-800">{c.nombre}</td>
                               <td className="p-2 font-mono">{c.telefono}</td>
                               <td className="p-2 text-slate-500">{c.email || '-'}</td>
                               <td className="p-2 font-mono text-[10px] text-slate-400">{c.fechaRegistro}</td>
-                              <td className="p-2 font-mono font-bold text-emerald-700">{puntosDeCliente(c)}</td>
-                              <td className="p-2 font-mono text-[10px] text-amber-700">{formatearVencimientoPanel(vencimientoDeCliente(c))}</td>
+                              <td className="p-2 font-mono font-bold text-emerald-700">{clienteTieneCuenta(c) ? puntosDeCliente(c) : '—'}</td>
+                              <td className="p-2 font-mono text-[10px] text-amber-700">{clienteTieneCuenta(c) ? formatearVencimientoPanel(vencimientoDeCliente(c)) : 'Sin cuenta'}</td>
                               <td className="p-2 max-w-[120px] truncate text-slate-400" title={c.notas}>{c.notas || '-'}</td>
                               <td className="p-2 text-right">
+                                {clienteTieneCuenta(c) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirHistorialCliente(c)}
+                                    className="mr-1.5 px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-extrabold text-[10px] rounded transition-all cursor-pointer"
+                                  >
+                                    Ver puntos
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -11628,6 +11807,55 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
             </div>
           </div>
         )}
+
+      {clienteHistorial && (
+        <div
+          className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+          onClick={() => setClienteHistorial(null)}
+          id="historial-cliente-overlay"
+        >
+          <div className="w-full max-w-lg max-h-[85vh] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-900 text-white">
+              <div>
+                <h4 className="font-bold text-sm">Historial de puntos — {clienteHistorial.nombre}</h4>
+                <p className="text-[10px] text-white/60 mt-0.5">Saldo actual: {clienteHistorial.puntos} puntos</p>
+              </div>
+              <button onClick={() => setClienteHistorial(null)} className="p-2 rounded-lg hover:bg-white/10 cursor-pointer" aria-label="Cerrar">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-slate-50">
+              {clienteHistorial.movimientos.length === 0 ? (
+                <div className="px-5 py-8 text-center text-xs text-slate-500">Este cliente aún no tiene movimientos de puntos.</div>
+              ) : (
+                clienteHistorial.movimientos.map((mv: any) => (
+                  <div key={mv.id} className="flex items-start justify-between gap-4 px-5 py-3">
+                    <div className="min-w-0">
+                      <span className={`inline-block text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                        mv.tipo === 'acumulado' ? 'bg-emerald-50 text-emerald-700' :
+                        mv.tipo === 'canjeado' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
+                      }`}>{mv.tipo}</span>
+                      <p className="text-xs font-semibold text-slate-800 mt-1 break-words">{mv.descripcion}</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        {new Date(mv.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {mv.tipo === 'acumulado' && mv.fechaCaducidad && (
+                          <> · Vence: {new Date(mv.fechaCaducidad).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}</>
+                        )}
+                      </p>
+                    </div>
+                    <span className={`font-mono text-sm font-black shrink-0 ${mv.tipo === 'acumulado' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {mv.tipo === 'acumulado' ? '+' : ''}{mv.puntos}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="px-5 py-3 border-t border-slate-100 text-right">
+              <button onClick={() => setClienteHistorial(null)} className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-bold text-xs cursor-pointer">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       </div>
     </div>
