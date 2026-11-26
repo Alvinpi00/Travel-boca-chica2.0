@@ -1772,7 +1772,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       : [...prev, perfilActualizado]);
     setLoyaltyTransactions(prev => [...movimientos, ...prev]);
     setBookings(prev => prev.map(b => b.id === booking.id
-      ? { ...b, userId: b.userId || ownerId, puntosGanados: puntosGanados || b.puntosGanados }
+      ? { ...b, puntosGanados: puntosGanados || b.puntosGanados }
       : b));
 
     if (isSupabaseConfigured && supabase) {
@@ -1780,7 +1780,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         const { data: perfil } = await supabase.from('profiles').select('puntos_totales').eq('id', ownerId).maybeSingle();
         await supabase.from('profiles').update({ puntos_totales: Math.max(0, (perfil?.puntos_totales || 0) + delta) }).eq('id', ownerId);
         await supabase.from('bookings').update({
-          user_id: booking.userId || ownerId,
           puntos_ganados: puntosGanados || booking.puntosGanados || 0,
         }).eq('id', booking.id);
         for (const mv of movimientos) {

@@ -68,6 +68,10 @@ export default function MisPuntosView({
 
   const puntos = profile?.puntosTotales || 0;
   const porcentajeRetorno = 6.67;
+  // Historial desde la primera transferencia/movimiento registrado.
+  const movimientosOrdenados = [...movimientos].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
 
   const formatearFecha = (iso?: string | null) =>
     iso ? new Date(iso).toLocaleDateString('es-ES', {
@@ -110,13 +114,13 @@ export default function MisPuntosView({
           <TrendingUp size={14} className="text-slate-500" />
           <h4 className="font-bold text-slate-800 text-sm">Historial de Movimientos</h4>
         </div>
-        {movimientos.length === 0 ? (
+        {movimientosOrdenados.length === 0 ? (
           <div className="px-5 py-8 text-center text-xs text-slate-500">
             Sin movimientos de puntos aún. Comienza tu primera reserva y empieza a acumular.
           </div>
         ) : (
           <div className="max-h-[260px] overflow-y-auto">
-            {movimientos.slice(offset, offset + 10).map((m) => (
+            {movimientosOrdenados.slice(offset, offset + 10).map((m) => (
               <div
                 key={m.id}
                 className={`flex items-center justify-between px-5 py-3 border-b border-slate-50 ${
@@ -140,13 +144,13 @@ export default function MisPuntosView({
                 </div>
               </div>
             ))}
-            {movimientos.length > offset + 10 && (
+            {movimientosOrdenados.length > offset + 10 && (
               <div className="p-3 text-center text-[10px] text-slate-400">
                 <button
                   onClick={() => setOffset((o) => o + 10)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg font-bold cursor-pointer"
                 >
-                  Ver más ({movimientos.length - offset - 10} más)
+                  Ver más ({movimientosOrdenados.length - offset - 10} más)
                 </button>
               </div>
             )}
