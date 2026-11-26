@@ -31,6 +31,21 @@ import {
   EyeOff
 } from 'lucide-react';
 
+
+/** Código de reserva con 8 caracteres aleatorios: la consulta pública solo lo exige a él. */
+const generarCodigoReserva = (): string => {
+  const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const bloque = (desde: number) =>
+    Array.from(bytes.slice(desde, desde + 4)).map((b) => alfabeto[b % alfabeto.length]).join('');
+  return `TBC-${bloque(0)}-${bloque(4)}`;
+};
+
 interface InteractivePrototypeProps {
   showLoginPortal?: boolean;
   onOpenLoginPortal?: () => void;
@@ -630,7 +645,6 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
 
   // Search Reservation
   const [searchCode, setSearchCode] = useState('');
-  const [searchPhone, setSearchPhone] = useState('');
   const [trackedBooking, setTrackedBooking] = useState<Booking | null>(null);
   const [trackError, setTrackError] = useState('');
 
@@ -802,7 +816,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       return;
     }
 
-    const uniqueId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
+    const uniqueId = generarCodigoReserva();
     const puntosUsadosAplicados =
       canjearPuntosActivo && costCalculations.descuentoPuntos > 0
         ? Math.round(costCalculations.descuentoPuntos * 15) // 15 puntos = $1.00 USD de crédito
@@ -1551,12 +1565,11 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setTrackedBooking(null);
 
     // Vía segura: función SECURITY DEFINER que solo devuelve la reserva si
-    // coinciden código y teléfono. La tabla bookings no es legible por anon.
+    // coincide el código. La tabla bookings no es legible por anon.
     if (isSupabaseConfigured && supabase) {
       try {
         const { data, error } = await supabase.rpc('track_reserva', {
           p_codigo: searchCode.trim(),
-          p_telefono: searchPhone.trim(),
         });
         if (!error && data && typeof data === 'object') {
           const r = data as Record<string, any>;
@@ -1568,7 +1581,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
             cantidadAdultos: Number(r.cantidadAdultos ?? 1),
             cantidadNinos: Number(r.cantidadNinos ?? 0),
             nombreCliente: r.nombreCliente || '',
-            telefonoCliente: searchPhone.trim(),
+            telefonoCliente: r.telefonoCliente || '',
             estado: r.estado || 'pendiente_validacion',
             costoTotal: Number(r.costoTotal ?? 0),
             abono: Number(r.abono ?? 0),
@@ -1590,16 +1603,14 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
 
-    const telefono = searchPhone.replace(/[^\d]/g, '');
     const found = bookings.find(
-      b => b.id.toLowerCase() === searchCode.trim().toLowerCase() &&
-      b.telefonoCliente.replace(/[^\d]/g, '') === telefono
+      b => b.id.toLowerCase() === searchCode.trim().toLowerCase()
     );
 
     if (found) {
       setTrackedBooking(found);
     } else {
-      setTrackError('No se encontró ninguna reserva que coincida con ese código y teléfono. Por favor revise los datos.');
+      setTrackError('No se encontró ninguna reserva con ese código. Por favor revise los datos.');
     }
   };
 
@@ -2623,7 +2634,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       }
     }
 
-    const uniqueId = 'TBC-' + Math.floor(1000 + Math.random() * 9000);
+    const uniqueId = generarCodigoReserva();
     
     // Determine details
     const finalAbono = manualImmediateConfirm ? (manualAbonoAmount || total) : 0;
@@ -6067,7 +6078,6 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                     <button
                       onClick={() => {
                         setSearchCode(justCreatedBooking.id);
-                        setSearchPhone(justCreatedBooking.telefonoCliente);
                         setClientSubTab('track');
                         const updated = bookings.find(b => b.id === justCreatedBooking.id);
                         if (updated) setTrackedBooking(updated);
@@ -6088,30 +6098,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                 <div className="tbc-card p-6 sm:p-8">
                   <span className="tbc-section-label self-start">Mi reserva</span>
                   <h4 className="font-display font-bold uppercase text-ink-900 text-2xl sm:text-3xl leading-none mt-4 mb-1">Consultar estado</h4>
-                  <p className="text-xs text-slate-500 mb-5">Ingresa tu código de reserva y el teléfono con el que reservaste.</p>
+                  <p className="text-xs text-slate-500 mb-5">Ingresa tu código de reserva para consultar el estado.</p>
                   <form onSubmit={handleSearchBooking} className="flex flex-col gap-3">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3">
                       <div>
                         <label className="block text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5">Código de Reserva</label>
                         <input 
                           type="text" 
-                          placeholder="Ej. TBC-8501" 
+                          placeholder="Ej. TBC-A1B2-C3D4" 
                           value={searchCode}
                           onChange={(e) => setSearchCode(e.target.value)}
                           className="w-full bg-white border border-slate-200 p-3 rounded-xl font-mono text-sm uppercase text-slate-800 tracking-wider focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
                           id="search-booking-code"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-display font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5">Teléfono de Contacto</label>
-                        <input 
-                          type="text" 
-                          placeholder="Ej. 6234-5678" 
-                          value={searchPhone}
-                          onChange={(e) => setSearchPhone(e.target.value)}
-                          className="w-full bg-white border border-slate-200 p-3 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-400 transition-all"
-                          id="search-booking-phone"
                           required
                         />
                       </div>
@@ -7077,7 +7075,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3">
                         <div>
                           <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Método de Pago</label>
                           <select 
@@ -9780,7 +9778,7 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3">
                         <div>
                           <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Método de Pago</label>
                           <select 

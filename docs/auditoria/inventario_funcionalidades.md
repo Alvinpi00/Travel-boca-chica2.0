@@ -18,7 +18,7 @@ La evidencia se expresa como `ruta:línea` aproximada sobre el código actual. N
 | F-05 | Disponibilidad por tour+fecha+hora | Turista/Operador | `src/lib/bookingRules.ts:34-60` | Cuenta bookings no cancelados para la misma salida | 1 | `tests/tbc-validation.spec.ts:39` |
 | F-06 | Fecha futura obligatoria | Turista | `bookingRules.ts:21-28`, input `min` en formulario | Bloquea fechas pasadas | 1 | `tests/tbc-validation.spec.ts:18` |
 | F-07 | Factura única con QR, PDF y WhatsApp | Turista | `InteractivePrototype.tsx:6038-6179`, `QRReservation.tsx`, `generateInvoicePDF :2818` | jsPDF dinámico, QR con `qrcode`, enlace wa.me | 1 | `captures/despues-factura.png` |
-| F-08 | Consultar reserva por código + teléfono exactos | Turista | `InteractivePrototype.tsx:1547-1604` | RPC `track_reserva`; fallback local con coincidencia exacta de dígitos | 1 | `tests/tbc-validation.spec.ts:63` |
+| F-08 | Consultar reserva solo por código | Turista | `InteractivePrototype.tsx` (`handleSearchBooking`) | RPC `track_reserva(p_codigo)`; fallback local por `id` | 1 | `tests/tbc-validation.spec.ts:63` |
 | F-09 | Registro público de cuenta | Turista | `RegistroView.tsx:12-95` | `supabase.auth.signUp`; trigger crea `profiles` | 1 | `tests/tbc-smoke.spec.ts:131` |
 | F-10 | Iniciar sesión con roles | Cliente/Staff | `InteractivePrototype.tsx:4908-5075` | `signInWithPassword`, SELECT `profiles`, setPersona | 1 | Verificado con 4 cuentas reales |
 | F-11 | Recuperación de contraseña por enlace | Cualquiera | `InteractivePrototype.tsx:3830-3860,4590-4775` | `resetPasswordForEmail`, detección de hash/`code`, `updateUser`, Gmail SMTP | 1 | HTTP 200 en correos externos |

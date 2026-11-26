@@ -60,7 +60,7 @@ test('el catálogo oculta paquetes que no están publicados', async ({ page }) =
   await expect(page.getByText('Tour Pendiente QA')).toHaveCount(0);
 });
 
-test('la consulta exige código y teléfono exactos', async ({ page }) => {
+test('la consulta funciona solo con el código de reserva', async ({ page }) => {
   await irAlFormulario(page);
   await page.fill('#client-form-name', 'Ana Consulta');
   await page.fill('#client-form-phone', '+507 6688-4321');
@@ -70,12 +70,13 @@ test('la consulta exige código y teléfono exactos', async ({ page }) => {
   const id = (await page.locator('#success-booking-id').innerText()).trim();
 
   await page.locator('#btn-goto-track-success').click();
-  await page.fill('#search-booking-code', id);
-  await page.fill('#search-booking-phone', '+507 1111-1111');
+  await expect(page.locator('#search-booking-phone')).toHaveCount(0);
+
+  await page.fill('#search-booking-code', 'TBC-0000-0000');
   await page.locator('#btn-search-booking-submit').click();
   await expect(page.getByText('No se encontró ninguna reserva')).toBeVisible();
 
-  await page.fill('#search-booking-phone', '+507 6688-4321');
+  await page.fill('#search-booking-code', id);
   await page.locator('#btn-search-booking-submit').click();
   await expect(page.locator('#tracked-booking-result')).toBeVisible();
 });

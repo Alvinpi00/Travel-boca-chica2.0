@@ -107,7 +107,7 @@ Las referencias se organizan en `referencias.md`. Se distinguen tres grupos: ref
 
 | Actor | Descripción | Responsabilidades verificadas |
 |---|---|---|
-| Turista / visitante | Persona que consulta la web y reserva sin iniciar sesión | Explora tours, abre fichas, solicita reserva, paga, sube comprobante, consulta su reserva con código y teléfono |
+| Turista / visitante | Persona que consulta la web y reserva sin iniciar sesión | Explora tours, abre fichas, solicita reserva, paga, sube comprobante, consulta su reserva únicamente con el código |
 | Cliente registrado | Turista con cuenta en Supabase Auth | Conserva las capacidades anteriores y accede a Mi Perfil, Mis Puntos y canje en la reserva |
 | Operador | Empleado que atiende reservas y opera el back office | Registra reservas manuales, valida comprobantes, asigna lancha y guía, gestiona clientes y propone paquetes |
 | Administrador | Responsable de la gestión estratégica | Valida, gestiona agenda y clientes, publica o rechaza paquetes, administra lanchas y guías, consulta reportes y crea accesos de personal |
@@ -375,9 +375,9 @@ A continuación se documentan los escenarios representativos. Se conserva la num
 #### CU-014 — Ver estado de reserva
 
 - **Actor:** turista, cliente.
-- **Precondición:** código `TBC-NNNN` y teléfono utilizado al reservar.
+- **Precondición:** código de reserva `TBC-XXXX-XXXX` (los códigos históricos `TBC-NNNN` siguen vigentes).
 - **Postcondición:** se muestran tour, fecha, hora, estado y montos.
-- **Descripción:** invoca la RPC `track_reserva` con normalización de teléfono.
+- **Descripción:** invoca la RPC `track_reserva` con el código de reserva; no se solicita teléfono.
 - **Curso alternativo:** datos no coincidentes → mensaje de no encontrada.
 - **Evidencia:** `:1547-1604`, `hardening.sql:76-116`.
 
@@ -566,7 +566,7 @@ La autenticación se apoya en Supabase Auth. La autorización se expresa en dos 
 Las medidas implementadas y verificadas son:
 
 - `REVOKE SELECT` a anónimo en `bookings` y `clients`.
-- RPC `track_reserva` para consulta pública controlada por código y teléfono.
+- RPC `track_reserva` para consulta pública controlada únicamente por código.
 - Funciones `SECURITY DEFINER` con ámbito restringido.
 - Trigger que impide el auto-cambio de rol.
 - Trigger que valida montos y recalcula saldo.
@@ -632,7 +632,7 @@ Las figuras siguientes utilizan capturas reales del sistema. Las capturas histó
 
 ## 6.3 Pruebas y evidencia
 
-El sistema cuenta con 12 pruebas Playwright que cubren landing, login, catálogo, reserva con comprobante, QR, fechas inválidas, formato de comprobante, cupos agotados, ocultación de paquetes no publicados, puntos sin sesión, registro y búsqueda por teléfono exacto. El resultado registrado fue 12/12 en verde.
+El sistema cuenta con 12 pruebas Playwright que cubren landing, login, catálogo, reserva con comprobante, QR, fechas inválidas, formato de comprobante, cupos agotados, ocultación de paquetes no publicados, puntos sin sesión, registro y consulta por código de reserva. El resultado registrado fue 12/12 en verde.
 
 ---
 

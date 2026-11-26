@@ -30,7 +30,7 @@ El negocio turístico de **Travel Boca Chica** opera actualmente de manera infor
 ### **Cumplimiento de la Restricción Obligatoria de Registro de Clientes**
 Para cumplir de forma estricta con la restricción de que **los clientes NO pueden registrarse libremente con usuario y contraseña**, el sistema se diseñó bajo un esquema híbrido de **"Acceso Seguro sin Registro"**:
 * **El Flujo del Cliente es 100% como Invitado (Guest Flow):** El turista ingresa al catálogo público, cotiza, selecciona su fecha y envía sus datos de contacto de manera directa (Nombre, Teléfono, Correo). El sistema genera un **Código Único de Reserva (e.g., TBC-8501)** que sirve como token de acceso directo.
-* **Consulta de Estado Simplificada:** El cliente puede revisar su reserva en cualquier momento ingresando únicamente su **Código de Reserva y su Número de Teléfono** en un formulario de consulta rápida en la web pública, o bien a través de un enlace directo personalizado auto-expirable enviado por WhatsApp o correo: \\\`https://app.travelbocachica.com/reserva/TBC-8501?token=xyz\\\`.
+* **Consulta de Estado Simplificada:** El cliente puede revisar su reserva en cualquier momento ingresando únicamente su **Código de Reserva** en un formulario de consulta rápida en la web pública, o bien a través de un enlace directo personalizado auto-expirable enviado por WhatsApp o correo: \\\`https://app.travelbocachica.com/reserva/TBC-8501?token=xyz\\\`.
 * **Registro Centralizado por el Backoffice:** Los datos del cliente se guardan en un catálogo unificado administrado únicamente por los operadores y administradores. Si un cliente repite tour, el operador lo asocia por su número telefónico histórico sin requerir que el usuario pase por un proceso de registro o inicio de sesión tradicional.
 `
   },
@@ -102,7 +102,7 @@ A continuación se detalla el alcance operativo de cada rol dentro del sistema c
 
 ### **5. Carga de Comprobante de Pago**
 1. El cliente (o el operador con los datos enviados por WhatsApp) ingresa a la pantalla de "Consulta de Reserva".
-2. Proporciona el código de reserva (e.g., TBC-8502) y número de teléfono.
+2. Proporciona el código de reserva (e.g., TBC-A1B2-C3D4).
 3. El sistema despliega la información de la reserva, costo total y saldo pendiente.
 4. El usuario arrastra o selecciona el archivo del comprobante (imagen JPG/PNG o PDF de la transferencia bancaria).
 5. Hace clic en "Enviar Comprobante".
@@ -119,7 +119,7 @@ A continuación se detalla el alcance operativo de cada rol dentro del sistema c
 
 ### **7. Consulta de Estado de Reserva por el Cliente**
 1. El cliente ingresa a la web de consultas.
-2. Introduce su código de reserva (TBC-8502) y teléfono de contacto.
+2. Introduce su código de reserva (TBC-A1B2-C3D4).
 3. El sistema valida la coincidencia y muestra: Detalle del tour, Fecha/Hora de salida, Estado actual (e.g., "Confirmada", "Pendiente de Validación"), Lancha asignada (si ya está aprobada), Monto abonado y Saldo pendiente a pagar el día del tour.
 
 ### **8. Generación de Reportes**
@@ -195,7 +195,7 @@ A continuación se detalla el alcance operativo de cada rol dentro del sistema c
 
 ### **9. Pantalla: Consulta de Estado de Reserva**
 * **Objetivo:** Permitir al turista ver su estado en tiempo real de forma autónoma.
-* **Componentes Visuales:** Formulario de acceso con inputs "Código de Reserva" (TBC-XXXX) y "Teléfono de Contacto". Panel de resultado que muestra una línea de tiempo del estado (Pendiente Pago -> Pendiente Validación -> Confirmada -> Completada), resumen del tour, desglose de saldo abonado y pendiente, e instrucciones de abordaje en el muelle.
+* **Componentes Visuales:** Formulario de acceso con un único input "Código de Reserva" (TBC-XXXX-XXXX). Panel de resultado que muestra una línea de tiempo del estado (Pendiente Pago -> Pendiente Validación -> Confirmada -> Completada), resumen del tour, desglose de saldo abonado y pendiente, e instrucciones de abordaje en el muelle.
 
 ### **10. Pantalla: Reportes (Backoffice Admin)**
 * **Objetivo:** Análisis estadístico y de rendimiento empresarial.

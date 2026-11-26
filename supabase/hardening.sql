@@ -71,9 +71,9 @@ CREATE POLICY clients_select_staff ON public.clients
   );
 
 -- ---------------------------------------------------------------------------
--- 2) Consulta pública de reserva SOLO por código + teléfono (sin exponer la tabla)
+-- 2) Consulta pública de reserva SOLO por código (sin exponer la tabla)
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.track_reserva(p_codigo TEXT, p_telefono TEXT)
+CREATE OR REPLACE FUNCTION public.track_reserva(p_codigo TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -99,21 +99,22 @@ BEGIN
     'mensajeRechazo', b.mensaje_rechazo,
     'lanchaId', b.lancha_id,
     'guiaId', b.guia_id,
-    'nombreCliente', b.nombre_cliente
+    'nombreCliente', b.nombre_cliente,
+    'telefonoCliente', b.telefono_cliente
   )
   INTO v_resultado
   FROM public.bookings b
   WHERE upper(b.id) = upper(trim(coalesce(p_codigo, '')))
-    AND regexp_replace(b.telefono_cliente, '\D', '', 'g')
-        = regexp_replace(coalesce(p_telefono, ''), '\D', '', 'g')
   LIMIT 1;
 
   RETURN v_resultado;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.track_reserva(TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.track_reserva(TEXT, TEXT) TO anon, authenticated;
+DROP FUNCTION IF EXISTS public.track_reserva(TEXT, TEXT);
+
+REVOKE ALL ON FUNCTION public.track_reserva(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.track_reserva(TEXT) TO anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 3) El cliente nunca puede cambiar su propio rol desde el navegador
@@ -202,4 +203,4 @@ CREATE POLICY comprobantes_staff_read ON storage.objects
 
 -- Verificación rápida después de ejecutar:
 --   SELECT id, estado FROM public.bookings LIMIT 1;  -- debe fallar con anon
---   SELECT public.track_reserva('TBC-1325', '64656808'); -- debe devolver JSON
+--   SELECT public.track_reserva('TBC-A1B2-C3D4'); -- debe devolver JSON

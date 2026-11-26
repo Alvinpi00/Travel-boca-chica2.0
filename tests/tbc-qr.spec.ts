@@ -30,7 +30,7 @@ test('Pase de abordaje (QR): aparece en success y track', async ({ page }) => {
   await expect(page.locator('#success-booking-id')).toBeVisible();
 
   const id = await page.locator('#success-booking-id').first().textContent();
-  expect(id).toMatch(/^TBC-\d{4}$/);
+  expect(id).toMatch(/^TBC-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
 
   // QR en la pantalla de éxito
   await expect(page.locator('#qr-reservation-' + id.trim())).toBeVisible();

@@ -134,7 +134,7 @@ Archivos SQL creados (todos ejecutados en Supabase):
 Verificaciones reales:
 
 - `GET /rest/v1/bookings` con clave pública → **401 / permission denied**.
-- `POST /rest/v1/rpc/track_reserva` → devuelve la reserva solo si coinciden código y teléfono.
+- `POST /rest/v1/rpc/track_reserva` con `p_codigo` → devuelve la reserva solo si coincide el código.
 - `crear_usuario_staff()` → HTTP 200; el usuario creado entra con contraseña temporal y debe cambiarla.
 - `POST /auth/v1/recover` → HTTP 200 a correos externos.
 

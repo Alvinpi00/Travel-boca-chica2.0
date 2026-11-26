@@ -163,7 +163,7 @@ El inventario completo está en `modelo_datos.md`. Puntos críticos verificados 
 ### Implementado y verificado
 
 - RLS en tablas sensibles y `REVOKE SELECT` a anónimo en `bookings`/`clients`.
-- RPC `track_reserva` para exponer solo la reserva que coincide con código y teléfono.
+- RPC `track_reserva` para exponer solo la reserva que coincide con el código.
 - RPC `crear_usuario_staff` restringida a administrador, con contraseña temporal y cambio obligatorio.
 - Funciones `SECURITY DEFINER` (`es_staff`, `track_reserva`, `crear_usuario_staff`, `handle_new_user`, `prevent_role_escalation`).
 - Trigger anti-escalada de roles y trigger de validación de montos.

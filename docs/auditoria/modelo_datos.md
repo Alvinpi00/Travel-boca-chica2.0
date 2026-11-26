@@ -75,7 +75,7 @@ Registros vivos: 4 (todos `publicado`).
 
 | Columna | Tipo | Observaciones |
 |---|---|---|
-| `id` | text | PK; formato `TBC-NNNN` generado en frontend |
+| `id` | text | PK; códigos nuevos `TBC-XXXX-XXXX` generados en frontend; se conservan los históricos `TBC-NNNN` |
 | `client_id` | **bigint** | relación lógica con `clients.id`; FK no verificada en vivo |
 | `nombre_cliente`, `telefono_cliente`, `email_cliente` | text | snapshot del cliente al reservar |
 | `tour_id` | text | relación lógica; sin FK verificada |
@@ -141,7 +141,7 @@ Funciones en `public`: `crear_usuario_staff`, `es_staff`, `handle_new_user`, `pr
 Triggers en `public`: `profiles_prevent_role_escalation` (antes de UPDATE en `profiles`), `bookings_validate_amounts` (INSERT/UPDATE de montos en `bookings`). El trigger `on_auth_user_created` vive en el esquema `auth` y no aparece en la consulta de `public`, pero está definido en `schema.sql:152-154`.
 
 Responsabilidades:
-- `track_reserva(codigo, telefono)`: SECURITY DEFINER, devuelve JSON con la reserva solo si coinciden código y teléfono normalizados (`hardening.sql:76-116`).
+- `track_reserva(codigo)`: SECURITY DEFINER, devuelve JSON con la reserva solo si coincide el código (`hardening.sql:76-117`).
 - `es_staff(uid)`: SECURITY DEFINER, evita recursión RLS al consultar roles (`auth_profiles_fix.sql:31-39`).
 - `crear_usuario_staff(...)`: SECURITY DEFINER, crea usuario en `auth.users` y perfil con `debe_cambiar_contrasena=true`; solo administrador (`staff_management.sql`).
 - `validate_booking_amounts()`: impide montos negativos, exige al menos 1 adulto y limita el total frente al precio del tour; recalcula `saldo_pendiente`.
@@ -162,7 +162,7 @@ Responsabilidades:
 | `loyalty_transactions` | `loyalty_select_self` (anon+authenticated) |
 | `islands`, `tour_extras`, `local_recommendations`, `partners` | `*_public_read` (public) |
 
-Además: `REVOKE SELECT ON public.bookings FROM anon` y `REVOKE SELECT ON public.clients FROM anon` (`hardening.sql:15-16`). Verificación directa: `GET /rest/v1/bookings` con clave anon devuelve 401/permission denied; `POST /rest/v1/rpc/track_reserva` devuelve 200 con los datos correctos.
+Además: `REVOKE SELECT ON public.bookings FROM anon` y `REVOKE SELECT ON public.clients FROM anon` (`hardening.sql:15-16`). Verificación directa: `GET /rest/v1/bookings` con clave anon devuelve 401/permission denied; `POST /rest/v1/rpc/track_reserva` con `{"p_codigo":"TBC-..."}` devuelve 200 con los datos correctos.
 
 Duplicidades a documentar: `bookings_insert_public` + `bookings_public_insert`; `clients_insert_public` + `clients_public_insert`; `bookings_select_own` queda inactiva pero sigue declarada.
 
