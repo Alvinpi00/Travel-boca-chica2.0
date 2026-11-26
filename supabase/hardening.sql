@@ -63,6 +63,8 @@ CREATE POLICY bookings_select_own ON public.bookings
   FOR SELECT TO authenticated USING (user_id = auth.uid());
 
 -- El cliente puede ver sus movimientos de puntos; el staff puede ver todos para acreditar.
+GRANT SELECT ON public.loyalty_transactions TO authenticated;
+
 DROP POLICY IF EXISTS loyalty_select_own ON public.loyalty_transactions;
 CREATE POLICY loyalty_select_own ON public.loyalty_transactions
   FOR SELECT TO authenticated USING (
