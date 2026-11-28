@@ -42,13 +42,18 @@ BEGIN
     RAISE EXCEPTION 'Ese correo ya está registrado';
   END IF;
 
-  -- Se clona una fila válida de auth.users para no dejar columnas NOT NULL sin valor
-  SELECT * INTO r FROM auth.users WHERE email = 'tbc.admin.test@gmail.com';
+  -- Se clona una fila válida de auth.users para no dejar columnas NOT NULL sin valor.
+  -- No depender de un correo fijo: si ese usuario ya no existe, quedaban aud/role
+  -- en NULL y GoTrue rechazaba el inicio de sesión ("invalid login credentials").
+  SELECT * INTO r FROM auth.users
+   WHERE aud = 'authenticated' AND deleted_at IS NULL
+   ORDER BY created_at DESC
+   LIMIT 1;
 
   v_uid := gen_random_uuid();
   r.id := v_uid;
   r.email := p_email;
-  r.encrypted_password := extensions.crypt(p_password, extensions.gen_salt('bf'));
+  r.encrypted_password := extensions.crypt(p_password, extensions.gen_salt('bf', 10));
   r.email_confirmed_at := now();
   r.created_at := now();
   r.updated_at := now();
@@ -69,6 +74,18 @@ BEGIN
   r.reauthentication_sent_at := NULL;
   r.is_sso_user := false;
   r.is_anonymous := false;
+  r.banned_until := NULL;
+  r.deleted_at := NULL;
+
+  -- GoTrue exige aud/role = 'authenticated' y estos campos para autenticar con contraseña.
+  r.aud := 'authenticated';
+  r.role := 'authenticated';
+  r.instance_id := '00000000-0000-0000-0000-000000000000'::uuid;
+  r.email_change_token_current := '';
+  r.email_change_confirm_status := 0;
+  r.raw_app_meta_data := COALESCE(r.raw_app_meta_data, '{}'::jsonb)
+    || jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email'));
+  r.raw_user_meta_data := '{"email_verified":true}'::jsonb;
 
   SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
   INTO v_cols
@@ -80,6 +97,22 @@ BEGIN
     'INSERT INTO auth.users (%s) SELECT %s FROM jsonb_populate_record(NULL::auth.users, $1)',
     v_cols, v_cols
   ) USING to_jsonb(r);
+
+  -- GoTrue necesita además una identidad 'email'; sin ella el login responde
+  -- "Invalid login credentials" aunque el hash de la contraseña sea correcto.
+  INSERT INTO auth.identities (
+    id, user_id, provider_id, identity_data, provider,
+    last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    gen_random_uuid(), v_uid, v_uid::text,
+    jsonb_build_object(
+      'sub', v_uid::text,
+      'email', p_email,
+      'email_verified', true,
+      'phone_verified', false
+    ),
+    'email', now(), now(), now()
+  );
 
   -- El trigger on_auth_user_created ya creó el perfil; solo actualizamos rol y flag
   UPDATE public.profiles
@@ -194,3 +227,58 @@ $$;
 
 REVOKE ALL ON FUNCTION public.eliminar_usuario_staff(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.eliminar_usuario_staff(UUID) TO authenticated;
+
+-- ============================================================================
+-- REPARACIÓN DE CUENTAS YA CREADAS
+-- Los accesos de personal creados con la versión anterior tenían aud/role en
+-- NULL y GoTrue no los autenticaba. Se corrige sin cambiar la contraseña.
+-- ============================================================================
+
+UPDATE auth.users u
+   SET aud = 'authenticated',
+       role = 'authenticated',
+       raw_app_meta_data = COALESCE(u.raw_app_meta_data, '{}'::jsonb)
+         || '{"provider":"email","providers":["email"]}'::jsonb,
+       updated_at = now()
+  FROM public.profiles p
+ WHERE p.id = u.id
+   AND p.rol IN ('operador', 'administrador', 'aliado')
+   AND (u.aud IS NULL OR u.role IS NULL);
+
+-- Las cuentas creadas sin identidad tampoco podían autenticar; se les crea una.
+INSERT INTO auth.identities (
+  id, user_id, provider_id, identity_data, provider,
+  last_sign_in_at, created_at, updated_at
+)
+SELECT gen_random_uuid(), u.id, u.id::text,
+       jsonb_build_object(
+         'sub', u.id::text,
+         'email', u.email,
+         'email_verified', true,
+         'phone_verified', false
+       ),
+       'email', now(), now(), now()
+  FROM auth.users u
+  JOIN public.profiles p ON p.id = u.id
+ WHERE p.rol IN ('operador', 'administrador', 'aliado')
+   AND NOT EXISTS (
+     SELECT 1 FROM auth.identities i WHERE i.user_id = u.id
+   );
+
+-- Resto de campos que GoTrue necesita y que el clone incompleto dejó en NULL.
+UPDATE auth.users u
+   SET instance_id = '00000000-0000-0000-0000-000000000000'::uuid,
+       email_change_token_current = '',
+       email_change_confirm_status = 0,
+       raw_user_meta_data = '{"email_verified":true}'::jsonb
+  FROM public.profiles p
+ WHERE p.id = u.id
+   AND p.rol IN ('operador', 'administrador', 'aliado')
+   AND (u.instance_id IS NULL OR u.email_change_confirm_status IS NULL);
+
+UPDATE auth.identities i
+   SET identity_data = jsonb_set(i.identity_data, '{email_verified}', 'true'::jsonb)
+  FROM public.profiles p
+ WHERE p.id = i.user_id
+   AND p.rol IN ('operador', 'administrador', 'aliado')
+   AND (i.identity_data ->> 'email_verified') IS DISTINCT FROM 'true';
