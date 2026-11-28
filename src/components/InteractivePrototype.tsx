@@ -3276,6 +3276,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
   const [valBoatId, setValBoatId] = useState<string>('');
   const [valGuideId, setValGuideId] = useState<string>('');
   const [valMessage, setValMessage] = useState<string>('');
+  const [enviarDetalleWhatsapp, setEnviarDetalleWhatsapp] = useState<boolean>(true);
 
   // --- BOOKING EDITING STATES ---
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
@@ -3547,6 +3548,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
     setValBoatId(booking.lanchaId || '');
     setValGuideId(booking.guiaId || '');
     setValMessage('');
+    setEnviarDetalleWhatsapp(true);
   };
 
   // Check if a boat or guide is already booked for that date
@@ -3785,40 +3787,48 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
       : 0;
     void aplicarPuntosReserva(selectedValidationBooking, puntosCanjeados, puntosGanadosAlConfirmar);
 
-    // Notificación por WhatsApp al cliente con la factura/resumen de la reserva confirmada
-    try {
-      const tourNombreConfirmado = tours.find(t => t.id === selectedValidationBooking.tourId)?.nombre || 'Tour';
-      const lanchaNombre = boats.find(b => b.id === valBoatId)?.nombre || 'Por asignar';
-      const guiaNombre = guides.find(g => g.id === valGuideId)?.nombre || 'Por asignar';
-      const resumenFactura = [
-        '✅ *Travel Boca Chica — Reserva confirmada*',
-        '',
-        `Código: ${selectedValidationBooking.id}`,
-        `Tour: ${tourNombreConfirmado}`,
-        `Fecha: ${selectedValidationBooking.fechaTour} · ${selectedValidationBooking.horaSalida}`,
-        `Pasajeros: ${selectedValidationBooking.cantidadAdultos} adulto(s)` + (selectedValidationBooking.cantidadNinos > 0 ? ` y ${selectedValidationBooking.cantidadNinos} niño(s)` : ''),
-        `Total: $${selectedValidationBooking.costoTotal.toFixed(2)}`,
-        (selectedValidationBooking.puntosUsados || 0) > 0
-          ? `Puntos aplicados: ${selectedValidationBooking.puntosUsados} pts (-$${(selectedValidationBooking.descuentoPuntos || 0).toFixed(2)})`
-          : '',
-        `Abono recibido: $${finalAbono.toFixed(2)} · Saldo en el muelle: $${finalSaldo.toFixed(2)}`,
-        `Lancha: ${lanchaNombre} · Guía: ${guiaNombre}`,
-        '',
-        valMessage ? `Mensaje del equipo: ${valMessage}\n` : '',
-        'Tu reserva fue registrada con éxito. ¡Te esperamos en el muelle de Boca Chica!'
-      ].filter(Boolean).join('\n');
-      window.open(
-        construirEnlaceWhatsApp(selectedValidationBooking.telefonoCliente, resumenFactura),
-        '_blank',
-        'noopener,noreferrer'
-      );
-    } catch (err) {
-      console.warn('No se pudo abrir WhatsApp para notificar al cliente:', err);
+    // Notificación por WhatsApp al cliente (opcional, controlada desde el formulario).
+    if (enviarDetalleWhatsapp) {
+      try {
+        const tourNombreConfirmado = tours.find(t => t.id === selectedValidationBooking.tourId)?.nombre || 'Tour';
+        const lanchaNombre = boats.find(b => b.id === valBoatId)?.nombre || 'Por asignar';
+        const guiaNombre = guides.find(g => g.id === valGuideId)?.nombre || 'Por asignar';
+        const resumenFactura = [
+          '✅ *Travel Boca Chica — Reserva confirmada*',
+          '',
+          `Código: ${selectedValidationBooking.id}`,
+          `Tour: ${tourNombreConfirmado}`,
+          `Fecha: ${selectedValidationBooking.fechaTour} · ${selectedValidationBooking.horaSalida}`,
+          `Pasajeros: ${selectedValidationBooking.cantidadAdultos} adulto(s)` + (selectedValidationBooking.cantidadNinos > 0 ? ` y ${selectedValidationBooking.cantidadNinos} niño(s)` : ''),
+          `Total: $${selectedValidationBooking.costoTotal.toFixed(2)}`,
+          (selectedValidationBooking.puntosUsados || 0) > 0
+            ? `Puntos aplicados: ${selectedValidationBooking.puntosUsados} pts (-$${(selectedValidationBooking.descuentoPuntos || 0).toFixed(2)})`
+            : '',
+          `Abono recibido: $${finalAbono.toFixed(2)} · Saldo en el muelle: $${finalSaldo.toFixed(2)}`,
+          `Lancha: ${lanchaNombre} · Guía: ${guiaNombre}`,
+          '',
+          valMessage ? `Mensaje del equipo: ${valMessage}\n` : '',
+          'Tu reserva fue registrada con éxito. ¡Te esperamos en el muelle de Boca Chica!'
+        ].filter(Boolean).join('\n');
+        window.open(
+          construirEnlaceWhatsApp(selectedValidationBooking.telefonoCliente, resumenFactura),
+          '_blank',
+          'noopener,noreferrer'
+        );
+      } catch (err) {
+        console.warn('No se pudo abrir WhatsApp para notificar al cliente:', err);
+      }
     }
 
-    showToast('¡Reserva validada y confirmada! Se abrió WhatsApp con la factura para notificar al cliente.', 'success');
+    showToast(
+      enviarDetalleWhatsapp
+        ? '¡Reserva validada y confirmada! Se abrió WhatsApp con el detalle para notificar al cliente.'
+        : '¡Reserva validada y confirmada!',
+      'success'
+    );
     setSelectedValidationBooking(null);
     setValMessage('');
+    setEnviarDetalleWhatsapp(true);
   };
 
   const handleRejectValidation = () => {
@@ -3869,6 +3879,7 @@ export default function InteractivePrototype(props: InteractivePrototypeProps = 
         const puntosDevueltos = await devolverPuntosReserva(selectedValidationBooking);
         setSelectedValidationBooking(null);
         setValMessage('');
+        setEnviarDetalleWhatsapp(true);
         showToast(`Pago rechazado y cliente notificado.${puntosDevueltos ? ' Se devolvieron los puntos usados y se retiró el descuento aplicado.' : ''}`, 'warning');
       }
     );
@@ -8646,7 +8657,18 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                  />
                                </div>
 
-                               <div className="flex gap-2 border-t pt-3 mt-1">
+                               <label className="flex items-center gap-2 text-[11px] text-slate-700 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={enviarDetalleWhatsapp}
+                                    onChange={(e) => setEnviarDetalleWhatsapp(e.target.checked)}
+                                    className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                                    id="op-validation-enviar-whatsapp"
+                                  />
+                                  Enviar detalle por WhatsApp al cliente
+                                </label>
+
+                                <div className="flex gap-2 border-t pt-3 mt-1">
                                  <button
                                    type="button"
                                    onClick={handleRejectValidation}
@@ -9393,6 +9415,17 @@ ALTER TABLE public.change_history DISABLE ROW LEVEL SECURITY;
                                   </div>
                                 </div>
                               ) : null}
+
+                              <label className="flex items-center gap-2 text-[11px] text-slate-700 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={enviarDetalleWhatsapp}
+                                  onChange={(e) => setEnviarDetalleWhatsapp(e.target.checked)}
+                                  className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                                  id="admin-validate-enviar-whatsapp"
+                                />
+                                Enviar detalle por WhatsApp al cliente
+                              </label>
 
                               <div className="flex gap-2 mt-2">
                                 <button
