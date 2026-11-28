@@ -99,7 +99,7 @@ CREATE POLICY clients_delete_admin ON public.clients
 -- 4) RPC segura: crea o actualiza una ficha, deduplicando por id, correo o
 --    teléfono. Funciona con anon y con authenticated, y con id TEXT o bigint.
 CREATE OR REPLACE FUNCTION public.registrar_cliente(
-  p_id TEXT DEFAULT NULL,
+  p_id TEXT,
   p_nombre TEXT,
   p_telefono TEXT DEFAULT NULL,
   p_email TEXT DEFAULT NULL,
@@ -206,6 +206,32 @@ WHERE p.rol = 'cliente'
       AND regexp_replace(coalesce(c.telefono, ''), '\D', '', 'g') =
           regexp_replace(p.telefono, '\D', '', 'g')
   );
+
+-- 7) Recuperar también a los clientes que reservaron SIN cuenta (invitados).
+--    Sus reservas tienen user_id NULL y no tienen perfil, por lo que el bloque 6
+--    no los incluye. Se crea una ficha por correo/teléfono sin duplicados.
+INSERT INTO public.clients (nombre, telefono, email, notas, fecha_registro, registrado_por)
+SELECT s.nombre, s.telefono, s.email, NULL, CURRENT_DATE, 'invitado'
+FROM (
+  SELECT DISTINCT ON (
+           lower(btrim(coalesce(b.email_cliente, ''))),
+           regexp_replace(coalesce(b.telefono_cliente, ''), '\D', '', 'g')
+         )
+         btrim(coalesce(b.nombre_cliente, '')) AS nombre,
+         nullif(btrim(coalesce(b.telefono_cliente, '')), '') AS telefono,
+         nullif(lower(btrim(coalesce(b.email_cliente, ''))), '') AS email,
+         lower(btrim(coalesce(b.email_cliente, ''))) AS mail_key,
+         regexp_replace(coalesce(b.telefono_cliente, ''), '\D', '', 'g') AS tel_key
+    FROM public.bookings b
+   WHERE b.user_id IS NULL
+     AND btrim(coalesce(b.nombre_cliente, '')) <> ''
+   ORDER BY mail_key, tel_key, b.created_at DESC
+) s
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.clients c
+  WHERE (s.mail_key <> '' AND lower(btrim(coalesce(c.email, ''))) = s.mail_key)
+     OR (s.tel_key <> '' AND regexp_replace(coalesce(c.telefono, ''), '\D', '', 'g') = s.tel_key)
+);
 
 -- Verificación rápida (SQL Editor):
 --   SELECT count(*) FROM public.clients;
